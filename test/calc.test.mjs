@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { calcHit, effectiveLevels, skillKind } from "../js/calc.js";
+import { calcHit, effectiveLevels, skillKind, SKILL_EFFECTS, SKILL_DESC } from "../js/calc.js";
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, `${msg}: ${a} != ${b}`);
 const W = { type: "太刀", attack: 200, affinity: 0, element: "", elementValue: 0, sharp: "white" };
@@ -116,4 +116,25 @@ console.log("calc ok");
   near3(calcHit(W, { "龍気変換": 3 }, P, { book: "red", res: [3, 2, -1, 0, 48] }).elementValue, 30 + 23.5, "ryuki melee");
   near3(calcHit(W, { "龍気変換": 3 }, P, { book: "blue", res: [3, 2, -1, 0, 48] }).elementValue, 30, "ryuki blue");
   console.log("calc gamewith ok");
+}
+
+// 数値つきの説明（SKILL_DESC）が効果表と食い違っていないか（太刀で確認。龍気変換は耐性で変わるので除く）
+{
+  const srcSkills = Object.keys(SKILL_EFFECTS).filter((n) => SKILL_EFFECTS[n].src);
+  for (const n of srcSkills) assert.equal((SKILL_DESC[n] || []).length, 3, "desc " + n);
+  const fmt = { atk: (v) => "＋" + v, elem: (v) => "＋" + v, aff: (v) => "＋" + v + "%", atkMul: (v) => "×" + v, elemMul: (v) => "×" + v, elemDmg: (v) => "×" + v };
+  for (const n of srcSkills.filter((x) => x !== "龍気変換")) {
+    const e = SKILL_EFFECTS[n];
+    for (let lv = 1; lv <= 3; lv++) {
+      for (const book of e.book ? ["red", "blue"] : ["red"]) {
+        for (const [st] of e.stackOpts || [[1]]) {
+          const f = e.fx ? e.fx(lv, st, { weaponType: "太刀", book }) : e.lv[lv - 1];
+          for (const [k, v] of Object.entries(f || {})) {
+            assert.ok(SKILL_DESC[n][lv - 1].includes(fmt[k](v)), `${n} Lv${lv} ${book} ${st}: ${k}=${v} が説明にない`);
+          }
+        }
+      }
+    }
+  }
+  console.log("calc desc ok");
 }

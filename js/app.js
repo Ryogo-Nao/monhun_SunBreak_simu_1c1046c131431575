@@ -1,6 +1,6 @@
 import { getState, getGame, setGame, update, save, exportJSON, importJSON, resetAll, uid, setNormalizer, onChange } from "./store.js";
 import { norm, match, matchAny, score, resolveByScore } from "./search.js";
-import { calcHit, skillKind, SKILL_EFFECTS, WEAPON_HIT, HIT_LABEL, ELEMENTS, ELEMENT_LABEL, WEAK_RAW, WEAK_ELE, AMMO_ELEM_MV } from "./calc.js";
+import { calcHit, skillKind, SKILL_EFFECTS, WEAPON_HIT, HIT_LABEL, ELEMENTS, ELEMENT_LABEL, WEAK_RAW, WEAK_ELE, AMMO_ELEM_MV, SKILL_DESC } from "./calc.js";
 
 // ======================================================================
 // ゲームタイトル定義
@@ -144,7 +144,9 @@ function showSkillInfo(name) {
   const s = SKILL[name];
   if (!s) return;
   const series = !!s.thresholds;
-  const rows = (s.details || []).map((d, i) => {
+  // ゲーム内の説明に数値がないスキル（サンブレイク）は、攻略サイトの検証値で数値つきの説明にする
+  const quant = !isW() && SKILL_DESC[name];
+  const rows = (quant || s.details || []).map((d, i) => {
     const lbl = series ? `${s.names[i]}（${s.thresholds[i]}部位）` : `Lv${i + 1}`;
     return `<div class="lvrow"><div class="lv">${esc(lbl)}</div><div class="tx">${d ? esc(d) : '<span class="muted">―</span>'}</div></div>`;
   }).join("");
@@ -152,7 +154,8 @@ function showSkillInfo(name) {
     title: name,
     body: `<div class="chips" style="margin-bottom:10px"><span class="chip">${esc(s.cat)}</span><span class="chip">${series ? s.names.length + "段階" : "最大Lv" + s.max}</span></div>` +
       (s.explain ? fsec("スキル内容", `<p class="sktext">${esc(s.explain)}</p>`) : "") +
-      fsec("スキル詳細", rows || '<p class="muted" style="margin:0">データなし</p>'),
+      fsec("スキル詳細", (rows ? `<div class="${series ? "" : "lvrows-n"}">${rows}</div>` : '<p class="muted" style="margin:0">データなし</p>') +
+        (quant ? '<p class="muted small" style="margin:8px 0 0">数値は攻略サイトの検証値（目安）</p>' : "")),
   });
 }
 // どの画面のスキル名でも反応するよう、捕捉段階で拾って他の操作より先に処理する
@@ -1035,6 +1038,42 @@ function isOwnedItem(it) {
   return it.kind === "qurious" || it.kind === "charm" || it.kind === "artian" ||
     (it.kind === "armor" && st.ownedArmor[it.key]) || (it.kind === "weapon" && st.ownedWeapons[it.key]) || (it.kind === "fcharm" && st.ownedCharms[it.key]);
 }
+// ---- 結果の会心率（最低〜最大） ----
+// always: 常に発動するスキル。cond: 条件つきのスキル（弱点・怒り中など。最大にだけ入れる。状態で変わるものは高い方）
+const AFF_TABLE = {
+  sb: {
+    always: { "見切り": [5, 10, 15, 20, 25, 30, 40] },
+    cond: {
+      "弱点特効": [15, 30, 50], "挑戦者": [3, 5, 7, 10, 15], "攻勢": [0, 10, 20], "力の解放": [10, 20, 30, 40, 50],
+      "渾身": [10, 20, 30], "抜刀術【技】": [10, 20, 40], "奮闘": [10, 15, 20], "狂竜症【蝕】": [20, 25, 25],
+    },
+  },
+  wilds: {
+    always: { "見切り": [4, 8, 12, 16, 20] },
+    cond: {
+      "弱点特効": [8, 15, 25, 35, 50], "挑戦者": [3, 5, 7, 10, 15], "攻勢": [0, 5, 10, 15, 20], "力の解放": [10, 20, 30, 40, 50],
+      "渾身": [10, 20, 30], "抜刀術【技】": [50, 75, 100], "濡れ刃紋": [7, 14, 21], "無我の境地": [3, 6, 10],
+    },
+  },
+};
+// { min, max, weapon: 武器の会心率を含むか }。武器の会心率は、登録武器（サンブレイク）のときだけ分かる
+function affRange(r) {
+  if (r._aff) return r._aff;
+  const t = AFF_TABLE[isW() ? "wilds" : "sb"];
+  const wp = r.pieces.find((p) => p.part === "weapon");
+  const wa = wp && last.keyMap[wp.items[0]]?.w?.affinity;
+  const base = typeof wa === "number" ? wa : 0;
+  const sum = (tbl) => Object.entries(tbl).reduce((a, [n, v]) => a + (r.skills[n] ? v[Math.min(r.skills[n], v.length) - 1] : 0), 0);
+  const clamp = (v) => Math.max(-100, Math.min(100, v));
+  const min = base + sum(t.always);
+  return (r._aff = { min: clamp(min), max: clamp(min + sum(t.cond)), weapon: typeof wa === "number" });
+}
+const pct = (v) => (v > 0 ? "+" : "") + v + "%";
+function affHTML(r) {
+  const a = affRange(r);
+  const v = a.min === a.max ? `<b>${pct(a.min)}</b>` : `<b>${pct(a.min)}</b>〜<b>${pct(a.max)}</b>`;
+  return `<span class="muted small">会心${a.weapon ? "" : "(スキル)"} ${v}</span>`;
+}
 function resultKeyFns() {
   const capOf = (arr) => (arr || []).reduce((a, n, k) => a + n * k, 0);
   return {
@@ -1047,6 +1086,8 @@ function resultKeyFns() {
     free3: (r) => r.free[3] + r.free[4],
     free2: (r) => r.free[2] + r.free[3] + r.free[4],
     def: (r) => r.def,
+    affMin: (r) => affRange(r).min,
+    affMax: (r) => affRange(r).max,
     res0: (r) => r.res[0], res1: (r) => r.res[1], res2: (r) => r.res[2], res3: (r) => r.res[3], res4: (r) => r.res[4],
     softMet: (r) => r.softMet,
     upg: (r) => (r.upgrades || []).reduce((a, u) => a + (u.to - u.from), 0),
@@ -1063,6 +1104,8 @@ const RESULT_SORTS = () => [
   ["free3", isW() ? "空きLv3スロット数" : "空きLv3以上スロット数"],
   ["free2", "空きLv2以上スロット数"],
   ["def", "防御力"],
+  ["affMax", "会心率（最大）"],
+  ["affMin", "会心率（最低）"],
   ...RES_LABEL.map((l, i) => ["res" + i, l + "耐性"]),
   ["softMet", "希望スキル達成数"],
   ["upg", "空きで上げられるLv"],
@@ -1159,6 +1202,7 @@ function resultCard(r, targets) {
   return `<div class="item">
     <div class="res-head"><span class="no">#${r._i + 1}</span>
       <span class="muted small">防御 <b>${r.def}</b></span>
+      ${affHTML(r)}
       <span class="muted small">空き ${freeHTML(r.free, r.freeW)}</span>
       <span class="right"></span>${isW() ? "" : `<button class="btn sm" data-act="res-calc" data-i="${r._i}">火力</button>`}<button class="btn sm" data-act="save-set" data-i="${r._i}">${ICON_STAR}保存</button></div>
     <table class="pieces">${rows}</table>
@@ -2464,6 +2508,7 @@ function helpBody(key) {
         <li>スキルの色: <span class="chip ok">緑</span> 条件を達成、<span class="chip ng">赤</span> 未達（希望スキル）。</li>
         ${w ? "<li>シリーズ／グループスキルは「4pt→力自慢Ⅱ」のようにポイントと発動スキルを表示します。</li>" : ""}
         <li><b>上位の提案</b>: 検索のあと、条件のスキルを1つずつ上のLvにしても（他の条件はそのまま）組めるかを調べ、組めるものを結果の上に表示します。<b>LvNで検索</b>でその条件にして検索し直します。</li>
+        <li><b>会心</b>: その組み合わせの会心率。左が<b>最低</b>（武器＋見切りなど常に発動するスキル）、右が<b>最大</b>（弱点特効・挑戦者・渾身など条件つきのスキルがすべて発動したとき）。登録武器のときは武器の会心率を含みます。武器の会心率が分からないとき（スロット指定・ワイルズ）は「会心(スキル)」としてスキルの分だけ表示します。</li>
         <li><b>空きで</b>: その組み合わせの空きスロットに装飾品を足すと、条件のスキルを何Lvまで上げられるかの目安です（スキルごとに別々に見積もり）。</li>
         <li><b>火力</b>: その組み合わせのスキルと武器で、火力タブを開きます。</li>
         <li><b>同等+N</b>: 条件スキルとスロットが同じ装備が他にN件あります。押すと一覧を表示します。</li>
@@ -2756,6 +2801,8 @@ view.addEventListener("change", (e) => {
       return;
     }
     sortState(id).key = t.value;
+    // 検索結果は「優先度順」以外は大きい方が良い値なので、選んだら降順にする
+    if (id === "results") sortState(id).dir = t.value === "priority" ? "asc" : "desc";
     save();
     rerender();
     return;
