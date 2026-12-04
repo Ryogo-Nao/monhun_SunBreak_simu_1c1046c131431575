@@ -60,7 +60,8 @@ near(calcHit(W, { "鈍器使い": 1 }, head).attack, 200, "dull off");
 // モーション値
 near(calcHit(W, {}, head, { mv: 50 }).normal, 200 * 0.5 * 0.65 * 1.32, "mv");
 assert.equal(skillKind("挑戦者"), "cond");
-assert.equal(skillKind("血氣覚醒"), "unsupported");
+assert.equal(skillKind("血氣覚醒"), "cond");
+assert.equal(skillKind("粉塵纏"), "other");
 assert.equal(skillKind("伏魔響命"), "cond");
 console.log("calc ok");
 
@@ -76,7 +77,7 @@ console.log("calc ok");
   // 伏魔響命Lv3: 蒼 キュリア3匹=攻撃+35、朱 キュリア2匹=属性+15、Lv1の朱は計算しない
   near2(calcHit(W, { "伏魔響命": 3 }, P, { book: "blue", stacks: { "伏魔響命": 3 } }).attack, 235, "fukuma blue");
   near2(calcHit(W, { "伏魔響命": 3 }, P, { book: "red", stacks: { "伏魔響命": 2 } }).elementValue, 45, "fukuma red");
-  near2(calcHit(W, { "伏魔響命": 1 }, P, { book: "red", stacks: { "伏魔響命": 3 } }).elementValue, 30, "fukuma red lv1");
+  near2(calcHit(W, { "伏魔響命": 1 }, P, { book: "red", stacks: { "伏魔響命": 3 } }).elementValue, 42, "fukuma red lv1 (+12)");
   // 奮闘Lv3: 60%以上=会心+20・属性×1.2
   let r = calcHit(W, { "奮闘": 3 }, P, { stacks: { "奮闘": 2 } });
   near2(r.affinity, 20, "funtou aff"); near2(r.elementValue, 36, "funtou elem");
@@ -96,4 +97,23 @@ console.log("calc ok");
   near2(calcHit(LB, { "火属性攻撃強化": 5 }, P, { mv: 16 }).parts.normal.ele, (40 * 1.2 + 4) * 3 * 0.15, "ammo elem boost");
   near2(calcHit({ ...LB, ammo: "" }, {}, P, { mv: 100 }).parts.normal.ele, 0, "normal ammo no elem");
   console.log("calc extra ok");
+}
+{
+  const { calcHit } = await import("../js/calc.js");
+  const near3 = (a, b, m) => { if (Math.abs(a - b) > 1e-6) throw new Error(`${m}: ${a} != ${b}`); };
+  const W = { type: "太刀", attack: 200, affinity: 0, element: "thunder", elementValue: 30, sharp: "white" };
+  const P = { cut: 65, blunt: 70, shot: 40, fire: 15, water: 0, thunder: 25, ice: 10, dragon: 10 };
+  // 伏魔響命 朱 Lv1 キュリア3匹 = 属性+12
+  near3(calcHit(W, { "伏魔響命": 1 }, P, { book: "red", stacks: { "伏魔響命": 3 } }).elementValue, 42, "fukuma red lv1");
+  // 血氣覚醒 Lv3 2段階目（剣士）= 攻撃+40・属性+30、ボウガンは攻撃のみ
+  let r = calcHit(W, { "血氣覚醒": 3 }, P, { stacks: { "血氣覚醒": 2 } });
+  near3(r.attack, 240, "kekki atk"); near3(r.elementValue, 60, "kekki elem");
+  near3(calcHit({ type: "ヘビィボウガン", attack: 300, affinity: 0, element: "", elementValue: 0 }, { "血氣覚醒": 2 }, P, { stacks: { "血氣覚醒": 1 } }).attack, 304, "kekki bowgun");
+  // チャージマスター Lv3 太刀 = 属性ダメージ×1.3、ハンマー（表にない）は計算しない
+  near3(calcHit(W, { "チャージマスター": 3 }, P).parts.normal.ele, 30 * 0.25 * 1.15 * 1.3, "charge tachi");
+  assert.ok(!calcHit({ ...W, type: "ハンマー" }, { "チャージマスター": 3 }, P).active.includes("チャージマスター"));
+  // 龍気変換 Lv3（剣士）: 耐性 [3,2,-1,0,48] + 各10 → [13,12,9,10,50]=94 × 0.25 = +23.5
+  near3(calcHit(W, { "龍気変換": 3 }, P, { book: "red", res: [3, 2, -1, 0, 48] }).elementValue, 30 + 23.5, "ryuki melee");
+  near3(calcHit(W, { "龍気変換": 3 }, P, { book: "blue", res: [3, 2, -1, 0, 48] }).elementValue, 30, "ryuki blue");
+  console.log("calc gamewith ok");
 }

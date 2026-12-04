@@ -76,7 +76,31 @@ export const SKILL_EFFECTS = {
   "業鎧【修羅】": { cond: "疾替えの書で効果が変わる", src: "攻略サイト", book: true,
     fx: (lv, st, ctx) => (ctx.book === "blue" ? { elemMul: [1.05, 1.1, 1.2][lv - 1] } : { atk: [15, 25, 35][lv - 1] }) },
   "伏魔響命": { cond: "キュリアの数", src: "攻略サイト", book: true, stackOpts: [[3, "キュリア3匹"], [2, "キュリア2匹"], [1, "キュリア1匹"]],
-    fx: (lv, n, ctx) => (ctx.book === "blue" ? { atk: [15, 20, 25][lv - 1] + (n - 1) * 5 } : lv >= 3 ? { elem: [10, 15, 20][n - 1] } : null) },
+    fx: (lv, n, ctx) => (ctx.book === "blue" ? { atk: [15, 20, 25][lv - 1] + (n - 1) * 5 } : { elem: [[5, 8, 12], [7, 12, 15], [10, 15, 20]][lv - 1][n - 1] }) },
+  // 血氣覚醒: 攻撃で回復した体力量に応じた段階（GameWith の武器種別の表）。ボウガンの属性は数値不明のため攻撃力のみ
+  "血氣覚醒": { cond: "回復量の段階", src: "攻略サイト", stackOpts: [[2, "2段階目（累計約150回復）"], [1, "1段階目（約50回復）"]],
+    fx: (lv, st, ctx) => {
+      const t = ctx.weaponType, i = lv - 1;
+      if (t === "ライトボウガン" || t === "ヘビィボウガン") return { atk: st >= 2 ? [8, 15, 25][i] : [4, 4, 10][i] };
+      if (t === "弓") return st >= 2 ? { atk: [8, 15, 25][i], elem: [8, 10, 15][i] } : { atk: [4, 4, 10][i], elem: [4, 4, 8][i] };
+      return st >= 2 ? { atk: [10, 20, 40][i], elem: [10, 20, 30][i] } : { atk: [5, 5, 15][i], elem: [5, 5, 15][i] };
+    } },
+  // チャージマスター: 溜め攻撃の属性ダメージ倍率（GameWith の武器別の概算。範囲で示された値は中間を採用）。表にない武器種は計算しない
+  "チャージマスター": { cond: "溜め攻撃", src: "攻略サイト（概算）",
+    fx: (lv, st, ctx) => {
+      const tbl = { "片手剣": [1.5, 1.8, 2.0], "ランス": [1.35, 1.6, 1.9], "ガンランス": [1.3, 1.5, 1.8], "大剣": [1.1, 1.3, 1.5], "太刀": [1.1, 1.2, 1.3], "弓": [1.05, 1.1, 1.15] }[ctx.weaponType];
+      return tbl ? { elemDmg: tbl[lv - 1] } : null;
+    } },
+  // 龍気変換: 疾替えの書【朱】で、全属性耐性の合計 × 変換率 を属性値に加算（各耐性は最大50。スキル自身の耐性+3/+5/+10を含む）
+  "龍気変換": { cond: "疾替えの書【朱】", src: "攻略サイト", book: true, needsRes: true,
+    fx: (lv, st, ctx) => {
+      if (ctx.book !== "red") return null;
+      const gunner = ["弓", "ライトボウガン", "ヘビィボウガン"].includes(ctx.weaponType);
+      const rate = gunner ? [0.04, 0.04, 0.08][lv - 1] : [0.15, 0.15, 0.25][lv - 1];
+      const bonus = [3, 5, 10][lv - 1];
+      const sum = (ctx.res || [0, 0, 0, 0, 0]).reduce((a, r) => a + Math.max(0, Math.min(50, (r || 0) + bonus)), 0);
+      return { elem: sum * rate };
+    } },
   "奮闘": { cond: "赤ゲージの長さ", src: "攻略サイト", stackOpts: [[2, "赤ゲージ60%以上"], [1, "赤ゲージ60%未満"]],
     fx: (lv, st) => (st >= 2 ? { aff: [10, 15, 20][lv - 1], elemMul: [1.1, 1.15, 1.2][lv - 1] } : { aff: [5, 10, 10][lv - 1], elemMul: [1.05, 1.1, 1.15][lv - 1] }) },
   "冰気錬成": { cond: "冰気ゲージ満タン", src: "攻略サイト", lv: L([1.05, 1.2, 1.3], (v) => ({ atkMul: v })) },
@@ -87,7 +111,7 @@ export const SKILL_EFFECTS = {
   "風雷合一": { elements: ["thunder", "dragon"], lv: L([1.05, 1.1, 1.15, 1.15, 1.15], (v) => ({ elemMul: v })) },
 };
 // 効果量がゲーム内に数値で書かれていない火力スキル（計算しない）
-export const SKILL_UNSUPPORTED = ["血氣覚醒", "チャージマスター", "龍気変換", "粉塵纏"];
+export const SKILL_UNSUPPORTED = []; // いまは計算しないスキルはない（数値が見つからないスキルが出たらここに入れる）
 
 export function skillKind(name) {
   const e = SKILL_EFFECTS[name];
@@ -123,7 +147,7 @@ export function calcHit(weapon, skills, part, opts = {}) {
   const ele = elemAmmo ? weapon.ammoElement : bowgun ? null : ELEMENTS.includes(weapon.element) ? weapon.element : null;
   const ehz = part && ele ? part[ele] ?? 0 : 0;
   const ctx = { weak: hz >= WEAK_RAW, weakEle: !!ele && ehz >= WEAK_ELE, dull: !!sharp && SHARP.indexOf(sharp) <= SHARP.indexOf("yellow"),
-    weaponType: weapon.type, book: opts.book === "blue" ? "blue" : "red" };
+    weaponType: weapon.type, book: opts.book === "blue" ? "blue" : "red", res: opts.res };
 
   let atkMul = 1, atkAdd = 0, aff = weapon.affinity || 0, crit = BASE_CRIT;
   let elemMul = 1, elemAdd = 0, elemCrit = 1, elemDmg = 1, dmg = 1;

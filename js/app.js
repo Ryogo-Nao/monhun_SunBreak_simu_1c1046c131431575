@@ -1187,15 +1187,16 @@ function calcState() {
 const KIND_ORDER = { always: 0, auto: 1, cond: 2, unsupported: 3, other: 4 };
 function calcSkillsFrom(skills) {
   return Object.entries(skills || {}).filter(([, v]) => v > 0)
-    .map(([name, lv]) => ({ name, lv, on: skillKind(name) !== "cond", stack: 1 }))
+    .map(([name, lv]) => ({ name, lv, on: skillKind(name) !== "cond" }))
     .sort((a, b) => KIND_ORDER[skillKind(a.name)] - KIND_ORDER[skillKind(b.name)]);
 }
 // 結果・マイセットから火力画面へ（スキルと登録武器を引き継ぐ）
-function openCalcWith(skills, weaponKey) {
+function openCalcWith(skills, weaponKey, res) {
   if (isW()) { toast("ワイルズの火力計算は準備中です"); return; }
   update((s) => {
     const c = calcState();
     c.skills = calcSkillsFrom(skills);
+    if (Array.isArray(res)) c.res = res.slice(0, 5);
     const id = (weaponKey || "").startsWith("w:") ? weaponKey.slice(2) : "";
     const w = id && s.weapons.find((x) => x.id === id);
     if (w) {
@@ -1219,7 +1220,7 @@ function calcInputs() {
     const so = SKILL_EFFECTS[x.name].stackOpts;
     if (so) stacks[x.name] = so.some(([v]) => v === x.stack) ? x.stack : so[0][0];
   }
-  const opts = { mv: c.mv || 100, hitType: c.hitType || "", stacks, skillMax, book: c.book || "red" };
+  const opts = { mv: c.mv || 100, hitType: c.hitType || "", stacks, skillMax, book: c.book || "red", res: c.res || [0, 0, 0, 0, 0] };
   return { c, mon, part, on, opts };
 }
 const f1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
@@ -1273,6 +1274,7 @@ function calcSkillRowsHTML() {
       <select data-act="c-sk-lv" aria-label="${esc(x.name)}のLv">${lvOptions(max, x.lv)}</select>
       <button class="btn sm icon danger" data-act="c-sk-del" aria-label="${esc(x.name)}を外す">✕</button>
       ${e?.stackOpts ? `<select class="cst" data-act="c-sk-stack" aria-label="${esc(x.name)}の状態">${e.stackOpts.map(([v, l]) => `<option value="${v}" ${(so(e, x)) === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>` : ""}
+      ${e?.needsRes ? `<div class="cst cres"><span>耐性 ${RES_LABEL.map((l, k) => l + ((c.res || [])[k] || 0)).join("・")}</span><button class="btn sm" data-act="c-res">変更</button></div>` : ""}
       ${e?.src ? `<small class="csrc">数値: ${esc(e.src)}</small>` : ""}</div>`;
   }).join("");
   return (rows || '<p class="muted" style="margin:0">スキルなし</p>') +
@@ -1366,7 +1368,7 @@ function calcFromSetDialog() {
         const x = S().mysets.find((y) => y.id === e.target.closest("[data-msid]").dataset.msid);
         if (!x) return;
         close();
-        openCalcWith(x.skills, (x.pieces || []).find((p) => p.part === "weapon")?.key);
+        openCalcWith(x.skills, (x.pieces || []).find((p) => p.part === "weapon")?.key, x.res);
       });
     },
   });
@@ -2406,7 +2408,10 @@ function helpBody(key) {
         <li><b>スキルのオンオフ</b>: スイッチで効果を入れたり外したりできます。発動に条件があるスキル（挑戦者など）は、条件を下に表示し、初期はオフです。弱点特効などは部位の肉質から<b>自動</b>で判定します。緑色の名前は、いま効果が乗っているスキルです。</li>
         <li><b>状態の選択</b>: 状態で効果が変わるスキルは、スキル名の下で状態を選びます（伏魔響命=キュリアの数、奮闘=赤ゲージの長さ、連撃=段階、狂竜症【蝕】=感染中／克服後、不屈=回数）。業鎧【修羅】・伏魔響命があるときは、攻撃の区画で<b>疾替えの書</b>（朱／蒼）を選びます。</li>
         <li><b>数値の出典</b>: スキルの効果量はゲーム内のスキル詳細の数値です。ゲーム内に数値がないスキルは攻略サイトの検証値を使い、行に「数値: 攻略サイト」と表示します。</li>
-        <li><b>計算外</b>: 数値が見つからない、または資料によって食い違うスキル（血氣覚醒・チャージマスター・龍気変換・粉塵纏）は計算しません。伏魔響命の朱（属性）はLv3の値しか分からないため、Lv1・2の朱は計算しません。</li>
+        <li><b>龍気変換</b>: 疾替えの書【朱】のとき、全属性耐性の合計 × 変換率（剣士15%/15%/25%、ガンナー4%/4%/8%）を属性値に加えます。耐性は読み込んだ組み合わせの防具の値で、行の<b>変更</b>で直せます（各耐性は最大50、スキル自身の耐性アップを含む）。</li>
+        <li><b>血氣覚醒</b>: 回復量の段階（1段階目・2段階目）を選びます。ボウガンは属性の上昇量が不明なため攻撃力だけ計算します。</li>
+        <li><b>チャージマスター</b>: 溜め攻撃のときだけオンにします。倍率が分かっている武器種（片手剣・ランス・ガンランス・大剣・太刀・弓）だけ計算します（概算）。</li>
+        <li>粉塵纏（爆発）は計算しません。</li>
         <li><b>ボウガンの弾</b>: <b>通常弾</b>は属性なしです（モーション値は技として登録します）。<b>属性弾</b>を選ぶとモーション値16になり、属性は「弾の属性値40 × 攻撃力/100 × 属性肉質」で計算します（攻略サイトの検証による）。貫通属性弾・速射は含みません。</li>
       </ul>
       <h3>計算式</h3>
@@ -2892,7 +2897,7 @@ view.addEventListener("click", (e) => {
       const c = calcState();
       pickSkill({
         title: "火力計算に使うスキル", multi: true, selected: c.skills.map((x) => x.name),
-        onPick(n) { update(() => { c.skills.push({ name: n, lv: SKILL[n].max, on: skillKind(n) !== "cond", stack: 1 }); }); renderCalc(); },
+        onPick(n) { update(() => { c.skills.push({ name: n, lv: SKILL[n].max, on: skillKind(n) !== "cond" }); }); renderCalc(); },
         onUnpick(n) { update(() => { c.skills = c.skills.filter((x) => x.name !== n); }); renderCalc(); },
       });
       break;
@@ -2901,6 +2906,22 @@ view.addEventListener("click", (e) => {
       const c = calcState();
       update(() => { c.skills.splice(+el.closest("[data-csk]").dataset.csk, 1); });
       renderCalc();
+      break;
+    }
+    case "c-res": {
+      const c = calcState();
+      const cur = (c.res || [0, 0, 0, 0, 0]).slice();
+      openModal({
+        title: "属性耐性",
+        body: fsec("", `<div class="g5">${RES_LABEL.map((l, k) => `<label class="cell"><span>${l}耐性</span><select data-resv="${k}">${(() => { let h = ""; for (let v = 60; v >= -50; v--) h += `<option value="${v}" ${v === (cur[k] || 0) ? "selected" : ""}>${v}</option>`; return h; })()}</select></label>`).join("")}</div>`),
+        foot: '<button class="btn" data-close>キャンセル</button><button class="btn primary" data-save>反映</button>',
+        onMount(m, close) {
+          m.querySelector("[data-save]").addEventListener("click", () => {
+            update(() => { c.res = [0, 1, 2, 3, 4].map((k) => +m.querySelector(`[data-resv="${k}"]`).value); });
+            close(); renderCalc();
+          });
+        },
+      });
       break;
     }
     case "c-book":
@@ -2922,12 +2943,12 @@ view.addEventListener("click", (e) => {
     }
     case "res-calc": {
       const r = last.out.results[+el.dataset.i];
-      openCalcWith(r.skills, r.pieces.find((p) => p.part === "weapon")?.items[0]);
+      openCalcWith(r.skills, r.pieces.find((p) => p.part === "weapon")?.items[0], r.res);
       break;
     }
     case "set-calc": {
       const x = st.mysets.find((y) => y.id === el.closest("[data-sid]").dataset.sid);
-      if (x) openCalcWith(x.skills, (x.pieces || []).find((p) => p.part === "weapon")?.key);
+      if (x) openCalcWith(x.skills, (x.pieces || []).find((p) => p.part === "weapon")?.key, x.res);
       break;
     }
     case "cond-save":

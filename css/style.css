@@ -439,3 +439,7 @@ input[type=text], input[type=number], input[type=search] { padding-left: 12px; p
 /* 火力のスキル行: 状態（キュリアの数・赤ゲージなど）は2行目に、名前とLvの幅で */
 .csk .cst { grid-column: 2 / 4; width: 100%; min-width: 0; }
 .csk .csrc { grid-column: 2 / 5; font-size: 12px; color: var(--ink2); margin-top: -4px; }
+.csk .cres { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--ink2); }
+.g5 .cell select { width: 100%; padding: 0 22px 0 6px; background-position: right 6px center; text-align: center; }
+/* 5列の小さいプルダウンは矢印を省いて数値を中央に（幅が狭く値と重なるため） */
+.g5 .cell select { background-image: none; padding: 0 4px; text-align: center; text-align-last: center; }
