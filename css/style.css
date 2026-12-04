@@ -443,3 +443,10 @@ input[type=text], input[type=number], input[type=search] { padding-left: 12px; p
 .g5 .cell select { width: 100%; padding: 0 22px 0 6px; background-position: right 6px center; text-align: center; }
 /* 5列の小さいプルダウンは矢印を省いて数値を中央に（幅が狭く値と重なるため） */
 .g5 .cell select { background-image: none; padding: 0 4px; text-align: center; text-align-last: center; }
+
+/* 上位の提案（結果画面の上）・空きスロットで上げられるLv（結果カード） */
+.suggest { margin-bottom: 10px; border-color: var(--ok); }
+.suggest h4 { margin: 0 0 6px; font-size: 14px; color: var(--ok); }
+.sg-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.sg-row:first-of-type { border-top: 0; padding-top: 0; }
+.upg { font-size: 12.5px; color: var(--ok); margin-top: 6px; }

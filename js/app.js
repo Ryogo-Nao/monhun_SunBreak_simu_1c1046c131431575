@@ -986,14 +986,20 @@ function runSearch() {
     if (m.type === "progress") {
       prog.textContent = `探索中… ${m.found.toLocaleString()}件見つかりました（${((Date.now() - t0) / 1000).toFixed(1)}秒）`;
     } else if (m.type === "done") {
-      worker.terminate();
-      worker = null;
+      // 上位の提案を続けて調べる間は Worker を残す
+      if (!m.suggesting) { worker.terminate(); worker = null; }
       finish();
-      last = { out: m.out, keyMap, conds, cond: condAtSearch, targets: Object.fromEntries(input.conds.map((c) => [c.skill, c.level])), at: new Date() };
+      last = { out: m.out, keyMap, conds, cond: condAtSearch, targets: Object.fromEntries(input.conds.map((c) => [c.skill, c.level])), at: new Date(), suggest: m.suggesting ? "pending" : [] };
       resultShown = 30;
       prog.textContent = "";
       toast(`${m.out.results.length.toLocaleString()}件見つかりました`);
       setTab("results");
+    } else if (m.type === "suggest") {
+      worker.terminate();
+      worker = null;
+      if (last) last.suggest = m.list;
+      const box = document.getElementById("suggest-box");
+      if (box) box.outerHTML = suggestHTML();
     } else if (m.type === "error") {
       worker.terminate();
       worker = null;
@@ -1005,6 +1011,12 @@ function runSearch() {
     finish();
     prog.textContent = "エラー: " + (e.message || "Worker の起動に失敗しました");
   };
+  input.upgrades = conds.map((c, i) => {
+    const max = SKILL[c.skill]?.max || c.level;
+    const steps = [];
+    for (let L = c.level + 1; L <= max; L++) steps.push({ lv: L, pts: lvToPts(c.skill, L) });
+    return { i, steps };
+  }).filter((u) => u.steps.length);
   worker.postMessage(input);
   cancelBtn.onclick = () => {
     if (worker) worker.terminate();
@@ -1037,6 +1049,7 @@ function resultKeyFns() {
     def: (r) => r.def,
     res0: (r) => r.res[0], res1: (r) => r.res[1], res2: (r) => r.res[2], res3: (r) => r.res[3], res4: (r) => r.res[4],
     softMet: (r) => r.softMet,
+    upg: (r) => (r.upgrades || []).reduce((a, u) => a + (u.to - u.from), 0),
     owned: (r) => r.pieces.filter((p) => isOwnedItem(last.keyMap[p.items[0]])).length,
     skillTotal: (r) => Object.values(r.skills).reduce((a, b) => a + b, 0),
     __skill: (name) => (r) => r.skills[name] || 0,
@@ -1052,6 +1065,7 @@ const RESULT_SORTS = () => [
   ["def", "防御力"],
   ...RES_LABEL.map((l, i) => ["res" + i, l + "耐性"]),
   ["softMet", "希望スキル達成数"],
+  ["upg", "空きで上げられるLv"],
   ["owned", "所持装備の数"],
   ["skillTotal", "スキルLv合計"],
   ...(last ? last.conds.map((c) => ["skill:" + c.skill, "スキル: " + c.skill]) : []),
@@ -1076,6 +1090,20 @@ function searchSegHTML() {
     <button data-sseg="search" class="${tab === "search" ? "on" : ""}">条件</button>
     <button data-sseg="results" class="${tab === "results" ? "on" : ""}">結果${n != null ? ` <span class="cnt">${n.toLocaleString()}</span>` : ""}</button></div>`;
 }
+// 「Lv4」「力自慢Ⅱ」のような短い表記
+const shortLv = (name, lv) => (SKILL[name]?.thresholds ? SKILL[name].names[lv - 1] : "Lv" + lv);
+// 上位の提案: 条件のスキルをもっと上のLvでも組めるか
+function suggestHTML() {
+  if (!last || !last.out.results.length) return "";
+  const sg = last.suggest;
+  if (sg === "pending") return '<div class="card suggest" id="suggest-box"><span class="muted small">上位の提案を確認中…</span></div>';
+  if (!sg || !sg.length) return '<div id="suggest-box"></div>';
+  return `<div class="card suggest" id="suggest-box"><h4>上位の提案</h4>${sg.map((u) => {
+    const c = last.conds[u.i];
+    return `<div class="sg-row"><span class="grow"><button type="button" class="sk-link" data-skill-info="${esc(u.skill)}">${esc(u.skill)}</button> ${esc(shortLv(u.skill, c.level))} → <b>${esc(shortLv(u.skill, u.lv))}</b> まで組めます</span>
+      <button class="btn sm" data-act="up-apply" data-i="${u.i}" data-lv="${u.lv}">${esc(shortLv(u.skill, u.lv))}で検索</button></div>`;
+  }).join("")}</div>`;
+}
 function renderResults() {
   if (!last) {
     view.innerHTML = searchSegHTML() + '<div class="card"><p class="muted">まだ検索していません</p></div>';
@@ -1092,6 +1120,7 @@ function renderResults() {
   view.innerHTML = `
     <h2><span class="grow">検索結果 ${out.results.length.toLocaleString()}件</span><span class="muted small">${(out.stats.ms / 1000).toFixed(2)}秒</span>
       <button class="btn sm" data-act="res-save-cond">条件を保存</button></h2>
+    ${suggestHTML()}
     ${out.truncated ? `<div class="notice">最大件数で打ち切り</div>` : ""}
     ${!out.results.length ? `<div class="notice">該当なし</div>` : ""}
     <div class="card">
@@ -1133,6 +1162,7 @@ function resultCard(r, targets) {
       <span class="muted small">空き ${freeHTML(r.free, r.freeW)}</span>
       <span class="right"></span>${isW() ? "" : `<button class="btn sm" data-act="res-calc" data-i="${r._i}">火力</button>`}<button class="btn sm" data-act="save-set" data-i="${r._i}">${ICON_STAR}保存</button></div>
     <table class="pieces">${rows}</table>
+    ${(r.upgrades || []).length ? `<div class="upg">空きで ${r.upgrades.map((u) => `<button type="button" class="sk-link" data-skill-info="${esc(u.skill)}">${esc(u.skill)}</button>→${thr(u.skill) ? u.to + "pt" : "Lv" + u.to}`).join("・")}</div>` : ""}
     <div class="chips" style="margin-top:6px">${skillChips(skills, { targets, result: true })}</div>
     <div class="muted small" style="margin-top:4px">耐性 ${RES_LABEL.map((l, i) => l + r.res[i]).join(" ")}</div>
   </div>`;
@@ -2433,6 +2463,8 @@ function helpBody(key) {
         ${w ? `<li>${ex(slotTag(3, "W"))} 丸は武器用スロット、${ex(slotTag(3, "A"))} 四角は防具用スロットです。武器用の装飾品は武器用スロットにだけ付きます。</li>` : ""}
         <li>スキルの色: <span class="chip ok">緑</span> 条件を達成、<span class="chip ng">赤</span> 未達（希望スキル）。</li>
         ${w ? "<li>シリーズ／グループスキルは「4pt→力自慢Ⅱ」のようにポイントと発動スキルを表示します。</li>" : ""}
+        <li><b>上位の提案</b>: 検索のあと、条件のスキルを1つずつ上のLvにしても（他の条件はそのまま）組めるかを調べ、組めるものを結果の上に表示します。<b>LvNで検索</b>でその条件にして検索し直します。</li>
+        <li><b>空きで</b>: その組み合わせの空きスロットに装飾品を足すと、条件のスキルを何Lvまで上げられるかの目安です（スキルごとに別々に見積もり）。</li>
         <li><b>火力</b>: その組み合わせのスキルと武器で、火力タブを開きます。</li>
         <li><b>同等+N</b>: 条件スキルとスロットが同じ装備が他にN件あります。押すと一覧を表示します。</li>
         <li>スキル名（色付きのラベルや、装備名の下のスキル）を押すと、スキル内容とスキル詳細を表示します。</li>
@@ -2939,6 +2971,14 @@ view.addEventListener("click", (e) => {
       const c = calcState();
       const m = st.moves.find((x) => x.id === c.moveId);
       if (m && confirm(`技「${m.name}」を削除しますか？`)) { update((s) => { s.moves = s.moves.filter((x) => x.id !== m.id); c.moveId = ""; c.mv = 100; }); renderCalc(); }
+      break;
+    }
+    case "up-apply": {
+      const i = +el.dataset.i, lv = +el.dataset.lv;
+      const name = last?.conds[i]?.skill;
+      update((s) => { const c = s.conds.find((x) => x.skill === name); if (c) c.level = lv; });
+      setTab("search");
+      runSearch();
       break;
     }
     case "res-calc": {

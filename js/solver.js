@@ -412,7 +412,43 @@ export function simulate(input) {
       freeCap: all.reduce((a, n, k) => a + n * k, 0),
       softScore: sol.soft,
       softMet: softIdx.filter((k, i) => sol.soft[i] >= targets[k].level).length,
+      upgrades: freeUpgrades(placed, skills, decoLeft),
     };
+  }
+
+  // 上位の余地: 空きスロットに装飾品を足すと、条件スキルを何Lvまで上げられるか（スキルごとに独立して見積もる）
+  function freeUpgrades(placed, skills, decoLeft) {
+    const out = [];
+    const freeSlots = placed.filter((s) => s.deco === null).map((s) => ({ size: s.size, type: s.type }));
+    if (!freeSlots.length) return out;
+    for (const t of targets) {
+      const cur = skills[t.skill] || 0;
+      const max = skillMax[t.skill] || cur;
+      if (cur >= max) continue;
+      const cand = decos.map((d, idx) => ({ d, idx, lv: (d.skills || {})[t.skill] || 0 })).filter((x) => x.lv > 0 && (decoLeft[x.idx] ?? Infinity) > 0);
+      if (!cand.length) continue;
+      const slots = freeSlots.slice().sort((a, b) => a.size - b.size);
+      const used = new Map();
+      let pts = cur, add = [];
+      while (pts < max) {
+        // 入る中で最も上がる装飾品を、入る最小のスロットへ
+        let best = null;
+        for (const x of cand) {
+          if ((used.get(x.idx) || 0) >= (decoLeft[x.idx] ?? Infinity)) continue;
+          const si = slots.findIndex((s) => s.type === (x.d.type || "A") && s.size >= x.d.size);
+          if (si < 0) continue;
+          const gain = Math.min(x.lv, max - pts);
+          if (!best || gain > best.gain || (gain === best.gain && slots[si].size < slots[best.si].size)) best = { x, si, gain };
+        }
+        if (!best) break;
+        slots.splice(best.si, 1);
+        used.set(best.x.idx, (used.get(best.x.idx) || 0) + 1);
+        pts += best.gain;
+        add.push(best.x.d.name);
+      }
+      if (pts > cur) out.push({ skill: t.skill, from: cur, to: pts, decos: add });
+    }
+    return out;
   }
 
   function dfs(i) {
