@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import { calcHit, effectiveLevels, skillKind } from "../js/calc.js";
+
+const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, `${msg}: ${a} != ${b}`);
+const W = { type: "太刀", attack: 200, affinity: 0, element: "", elementValue: 0, sharp: "white" };
+const head = { cut: 65, blunt: 70, shot: 40, fire: 15, water: 0, thunder: 25, ice: 10, dragon: 10 };
+const leg = { cut: 30, blunt: 30, shot: 25, fire: 10, water: 0, thunder: 15, ice: 5, dragon: 5 };
+
+// 攻撃Lv7: 200×1.1+10 = 230 / 物理 = 230 × 0.65 × 1.32
+let r = calcHit(W, { "攻撃": 7 }, head);
+near(r.attack, 230, "attack");
+near(r.normal, 230 * 0.65 * 1.32, "raw");
+near(r.expected, r.normal, "no crit");
+// 見切り7(40%) + 超会心3(1.4): 期待値 = 物理 × (0.6 + 0.4×1.4)
+r = calcHit(W, { "攻撃": 7, "見切り": 7, "超会心": 3 }, head);
+near(r.affinity, 40, "aff");
+near(r.expected, 230 * 0.65 * 1.32 * (0.6 + 0.4 * 1.4), "expected");
+near(r.max, 230 * 0.65 * 1.32 * 1.4, "max");
+// 弱点特効: 肉質45以上だけ +50%。会心率は100%で頭打ち
+r = calcHit(W, { "見切り": 7, "弱点特効": 3 }, head);
+near(r.affinity, 90, "weak on");
+assert.ok(r.active.includes("弱点特効"));
+r = calcHit(W, { "見切り": 7, "弱点特効": 3 }, leg);
+near(r.affinity, 40, "weak off");
+r = calcHit({ ...W, affinity: 30 }, { "見切り": 7, "弱点特効": 3 }, head);
+near(r.affinity, 100, "cap");
+// マイナス会心: -20% → 期待値 = 物理 × (0.8 + 0.2×0.75)
+r = calcHit({ ...W, affinity: -20 }, {}, head);
+near(r.expected, 200 * 0.65 * 1.32 * 0.95, "negative");
+// 属性: 雷30 + 雷属性攻撃強化5（×1.2+4=40）、白の属性補正1.15、属性肉質25
+const T = { ...W, element: "thunder", elementValue: 30 };
+r = calcHit(T, { "雷属性攻撃強化": 5 }, head);
+near(r.elementValue, 40, "elem value");
+near(r.parts.normal.ele, 40 * 0.25 * 1.15, "elem dmg");
+// 属性違いの強化は乗らない
+r = calcHit(T, { "火属性攻撃強化": 5 }, head);
+near(r.elementValue, 30, "other element boost ignored");
+// 弱点特効【属性】: 属性肉質20以上で ×1.15
+r = calcHit(T, { "弱点特効【属性】": 3 }, head);
+near(r.parts.normal.ele, 30 * 0.25 * 1.15 * 1.15, "weak ele");
+r = calcHit(T, { "弱点特効【属性】": 3 }, leg); // 雷15 → 発動しない
+near(r.parts.normal.ele, 30 * 0.15 * 1.15, "weak ele off");
+// 会心撃【属性】: 正の会心時だけ属性にも乗る
+r = calcHit({ ...T, affinity: 100 }, { "会心撃【属性】": 3 }, head);
+near(r.parts.expected.ele, 30 * 0.25 * 1.15 * 1.15, "elem crit");
+// 風雷合一Lv4: 他の防具スキル+1（最大Lvまで）
+assert.deepEqual(effectiveLevels({ "攻撃": 6, "見切り": 7, "風雷合一": 4 }, { "攻撃": 7, "見切り": 7 }), { "攻撃": 7, "見切り": 7, "風雷合一": 4 });
+r = calcHit(T, { "攻撃": 6, "風雷合一": 4 }, head, { skillMax: { "攻撃": 7 } });
+near(r.attack, 230, "fuurai level bonus");
+near(r.elementValue, 30 * 1.15, "fuurai element");
+// 不屈 2回: ×1.21
+r = calcHit(W, { "不屈": 1 }, head, { stacks: { "不屈": 2 } });
+near(r.attack, 200 * 1.21, "fukutsu");
+// 弓: 弾肉質・斬れ味なし
+r = calcHit({ type: "弓", attack: 200, affinity: 0, element: "", elementValue: 0 }, {}, head);
+near(r.normal, 200 * 0.4, "bow");
+// 鈍器使い: 斬れ味が黄色以下のときだけ
+near(calcHit({ ...W, sharp: "yellow" }, { "鈍器使い": 1 }, head).attack, 210, "dull on");
+near(calcHit(W, { "鈍器使い": 1 }, head).attack, 200, "dull off");
+// モーション値
+near(calcHit(W, {}, head, { mv: 50 }).normal, 200 * 0.5 * 0.65 * 1.32, "mv");
+assert.equal(skillKind("挑戦者"), "cond");
+assert.equal(skillKind("伏魔響命"), "unsupported");
+console.log("calc ok");

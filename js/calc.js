@@ -1,0 +1,156 @@
+// 火力計算エンジン（サンブレイク）。UI非依存。
+//
+// 1ヒットあたりのダメージ = 物理 + 属性
+//   物理 = 攻撃力 × モーション値/100 × 肉質/100 × 斬れ味補正(物理) × 会心補正 × 威力補正
+//   属性 = 属性値 × 属性肉質/100 × 斬れ味補正(属性) × 属性会心補正 × 属性ダメージ補正 × 威力補正
+//   攻撃力 = 武器攻撃力 × Π(倍率) + Σ(加算)  （ゲーム内表記「攻撃力を1.05倍し、＋7」の順）
+//   会心: 会心率 p（-100〜100%）。p>0 は会心時 ×会心倍率（基本1.25・超会心で強化）、p<0 は ×0.75
+//   期待値 = 会心しない時 ×(1-|p|) + 会心時 ×|p|
+// スキルの効果量はゲーム内のスキル詳細に書かれた数値を使う。数値が書かれていないスキルは計算しない。
+
+export const SHARP = ["red", "orange", "yellow", "green", "blue", "white", "purple"];
+export const SHARP_LABEL = { red: "赤", orange: "橙", yellow: "黄", green: "緑", blue: "青", white: "白", purple: "紫" };
+const SHARP_RAW = { red: 0.5, orange: 0.75, yellow: 1.0, green: 1.05, blue: 1.2, white: 1.32, purple: 1.39 };
+const SHARP_ELE = { red: 0.25, orange: 0.5, yellow: 0.75, green: 1.0, blue: 1.0625, white: 1.15, purple: 1.25 };
+export const ELEMENTS = ["fire", "water", "thunder", "ice", "dragon"];
+export const ELEMENT_LABEL = { fire: "火", water: "水", thunder: "雷", ice: "氷", dragon: "龍", poison: "毒", paralysis: "麻痺", sleep: "睡眠", blast: "爆破" };
+export const HIT_LABEL = { cut: "斬", blunt: "打", shot: "弾" };
+export const WEAK_RAW = 45;   // 弱点特効の発動条件（物理肉質）
+export const WEAK_ELE = 20;   // 弱点特効【属性】の発動条件（属性肉質）
+const BASE_CRIT = 1.25, NEG_CRIT = 0.75;
+
+// 武器種 → 肉質の種類
+export const WEAPON_HIT = {
+  "大剣": "cut", "太刀": "cut", "片手剣": "cut", "双剣": "cut", "ハンマー": "blunt", "狩猟笛": "blunt", "ランス": "cut",
+  "ガンランス": "cut", "スラッシュアックス": "cut", "チャージアックス": "cut", "操虫棍": "cut",
+  "ライトボウガン": "shot", "ヘビィボウガン": "shot", "弓": "shot",
+};
+export const isRanged = (type) => WEAPON_HIT[type] === "shot";
+
+// ---- スキル効果表（サンブレイク）。cond: 条件付き（初期オフ）、auto: 計算で自動判定 ----
+// atk: 攻撃力加算 / atkMul: 攻撃力倍率 / aff: 会心率 / crit: 会心倍率 / elem: 属性値加算 / elemMul: 属性値倍率
+// elemCrit: 属性会心倍率 / elemDmg: 属性ダメージ倍率 / dmg: 威力（物理・属性とも）倍率
+const L = (arr, f) => arr.map(f);
+const ELEM_BOOST = [{ elem: 2 }, { elem: 3 }, { elemMul: 1.05, elem: 4 }, { elemMul: 1.1, elem: 4 }, { elemMul: 1.2, elem: 4 }];
+export const SKILL_EFFECTS = {
+  "攻撃": { lv: [{ atk: 3 }, { atk: 6 }, { atk: 9 }, { atkMul: 1.05, atk: 7 }, { atkMul: 1.06, atk: 8 }, { atkMul: 1.08, atk: 9 }, { atkMul: 1.1, atk: 10 }] },
+  "見切り": { lv: L([5, 10, 15, 20, 25, 30, 40], (v) => ({ aff: v })) },
+  "超会心": { lv: L([1.3, 1.35, 1.4], (v) => ({ crit: v })) },
+  "弱点特効": { auto: "weak", lv: L([15, 30, 50], (v) => ({ aff: v })) },
+  "弱点特効【属性】": { auto: "weakEle", lv: L([1.1, 1.125, 1.15], (v) => ({ elemDmg: v })) },
+  "会心撃【属性】": { lv: L([1.05, 1.1, 1.15], (v) => ({ elemCrit: v })) },
+  "火属性攻撃強化": { element: "fire", lv: ELEM_BOOST },
+  "水属性攻撃強化": { element: "water", lv: ELEM_BOOST },
+  "雷属性攻撃強化": { element: "thunder", lv: ELEM_BOOST },
+  "氷属性攻撃強化": { element: "ice", lv: ELEM_BOOST },
+  "龍属性攻撃強化": { element: "dragon", lv: ELEM_BOOST },
+  "鈍器使い": { auto: "dull", lv: [{ atkMul: 1.05 }, { atkMul: 1.1 }, { atkMul: 1.1 }] },
+  "挑戦者": { cond: "モンスターが怒り中", lv: [4, 8, 12, 16, 20].map((a, i) => ({ atk: a, aff: [3, 5, 7, 10, 15][i] })) },
+  "攻勢": { cond: "毒・麻痺・属性やられの相手", lv: [{ atk: 10 }, { atk: 10, aff: 10 }, { atk: 15, aff: 20 }] },
+  "フルチャージ": { cond: "体力が最大", lv: L([5, 10, 20], (v) => ({ atk: v })) },
+  "逆恨み": { cond: "赤ゲージがある", lv: L([5, 10, 15, 20, 25], (v) => ({ atk: v })) },
+  "死中に活": { cond: "状態異常中", lv: L([5, 10, 20], (v) => ({ atk: v })) },
+  "逆襲": { cond: "ふきとばされた後", lv: L([10, 15, 25], (v) => ({ atk: v })) },
+  "巧撃": { cond: "回避が決まった後", lv: L([10, 15, 30], (v) => ({ atk: v })) },
+  "火事場力": { cond: "体力35%以下", lv: L([1, 1.05, 1.05, 1.1, 1.3], (v) => ({ atkMul: v })) },
+  "不屈": { cond: "力尽きた回数", stack: 2, lv: [{ atkMulPerStack: 1.1 }] },
+  "力の解放": { cond: "発動中", lv: L([10, 20, 30, 40, 50], (v) => ({ aff: v })) },
+  "渾身": { cond: "スタミナ満タンを維持", lv: L([10, 20, 30], (v) => ({ aff: v })) },
+  "連撃": { cond: "連続ヒット（初期段階）", lv: [{ atk: 5, elem: 5 }, { atk: 5, elem: 5 }, { atk: 5, elem: 5 }] },
+  "闇討ち": { cond: "背後から攻撃", lv: L([1.05, 1.1, 1.2], (v) => ({ dmg: v })) },
+  "蓄積時攻撃強化": { cond: "状態異常が蓄積した攻撃", lv: L([1.1, 1.15, 1.2], (v) => ({ dmg: v })) },
+  "災禍転福": { cond: "状態異常を解除した後", lv: [{ atk: 12, elem: 2 }, { atk: 15, elem: 3 }, { atk: 18, elem: 4 }] },
+  "龍気活性": { cond: "体力が一定以下", lv: L([1, 1, 1, 1.05, 1.1], (v) => ({ atkMul: v })) },
+  "鋼殻の恩恵": { elements: ["water", "ice"], lv: L([1.05, 1.1, 1.1, 1.1], (v) => ({ elemMul: v })) },
+  "炎鱗の恩恵": { elements: ["fire"], lv: L([1.05, 1.1, 1.1, 1.1], (v) => ({ elemMul: v })) },
+  "風雷合一": { elements: ["thunder", "dragon"], lv: L([1.05, 1.1, 1.15, 1.15, 1.15], (v) => ({ elemMul: v })) },
+};
+// 効果量がゲーム内に数値で書かれていない火力スキル（計算しない）
+export const SKILL_UNSUPPORTED = ["伏魔響命", "業鎧【修羅】", "奮闘", "冰気錬成", "血氣覚醒", "狂竜症【蝕】", "チャージマスター", "龍気変換", "粉塵纏"];
+
+export function skillKind(name) {
+  const e = SKILL_EFFECTS[name];
+  if (e) return e.cond ? "cond" : e.auto ? "auto" : "always";
+  return SKILL_UNSUPPORTED.includes(name) ? "unsupported" : "other";
+}
+
+// 風雷合一 Lv4/5: 他の防具スキルのレベル +1/+2（各スキルの最大Lvまで）
+export function effectiveLevels(skills, skillMax = {}) {
+  const fu = skills["風雷合一"] || 0;
+  const bonus = fu >= 5 ? 2 : fu >= 4 ? 1 : 0;
+  const out = {};
+  for (const [k, v] of Object.entries(skills)) {
+    out[k] = k === "風雷合一" || !bonus ? v : Math.min(v + bonus, skillMax[k] || v + bonus);
+  }
+  return out;
+}
+
+// weapon: { type, attack, affinity, element(種類|""), elementValue, sharp }
+// skills: { name: lv }（有効なものだけ。条件スキルのオンオフは呼び出し側で反映）
+// opts: { mv, hitType, stacks:{不屈:n}, skillMax }
+// part: { cut, blunt, shot, fire, water, thunder, ice, dragon }
+export function calcHit(weapon, skills, part, opts = {}) {
+  const mv = opts.mv ?? 100;
+  const hitType = opts.hitType || WEAPON_HIT[weapon.type] || "cut";
+  const ranged = hitType === "shot" && isRanged(weapon.type);
+  const sharp = ranged ? null : weapon.sharp || "white";
+  const lv = effectiveLevels(skills, opts.skillMax);
+  const hz = part ? part[hitType] ?? 0 : 100;
+  const ele = ELEMENTS.includes(weapon.element) ? weapon.element : null;
+  const ehz = part && ele ? part[ele] ?? 0 : 0;
+  const ctx = { weak: hz >= WEAK_RAW, weakEle: !!ele && ehz >= WEAK_ELE, dull: !!sharp && SHARP.indexOf(sharp) <= SHARP.indexOf("yellow") };
+
+  let atkMul = 1, atkAdd = 0, aff = weapon.affinity || 0, crit = BASE_CRIT;
+  let elemMul = 1, elemAdd = 0, elemCrit = 1, elemDmg = 1, dmg = 1;
+  const active = []; // 実際に効果が乗ったスキル
+  for (const [name, level] of Object.entries(lv)) {
+    const e = SKILL_EFFECTS[name];
+    if (!e || !level) continue;
+    if (e.auto === "weak" && !ctx.weak) continue;
+    if (e.auto === "weakEle" && !ctx.weakEle) continue;
+    if (e.auto === "dull") {
+      if (!sharp) continue;
+      const limit = level >= 3 ? "green" : "yellow";
+      if (SHARP.indexOf(sharp) > SHARP.indexOf(limit)) continue;
+    }
+    if (e.element && e.element !== ele) continue;
+    if (e.elements && !e.elements.includes(ele)) continue;
+    const f = e.lv[Math.min(level, e.lv.length) - 1];
+    if (!f) continue;
+    if (f.atkMulPerStack) {
+      const n = Math.max(0, Math.min(e.stack || 1, (opts.stacks || {})[name] ?? 1));
+      if (!n) continue;
+      atkMul *= Math.pow(f.atkMulPerStack, n);
+    }
+    if (f.atk) atkAdd += f.atk;
+    if (f.atkMul) atkMul *= f.atkMul;
+    if (f.aff) aff += f.aff;
+    if (f.crit) crit = Math.max(crit, f.crit);
+    if (f.elem && ele) elemAdd += f.elem;
+    if (f.elemMul && ele) elemMul *= f.elemMul;
+    if (f.elemCrit && ele) elemCrit = Math.max(elemCrit, f.elemCrit);
+    if (f.elemDmg && ele) elemDmg *= f.elemDmg;
+    if (f.dmg) dmg *= f.dmg;
+    active.push(name);
+  }
+  const attack = (weapon.attack || 0) * atkMul + atkAdd;
+  const elementValue = ele ? (weapon.elementValue || 0) * elemMul + elemAdd : 0;
+  const affinity = Math.max(-100, Math.min(100, aff));
+  const p = Math.abs(affinity) / 100;
+  const cm = affinity >= 0 ? crit : NEG_CRIT;            // 会心（またはマイナス会心）時の物理倍率
+  const ecm = affinity >= 0 ? elemCrit : 1;               // 属性会心は正の会心時のみ
+  const rawBase = attack * mv / 100 * hz / 100 * (sharp ? SHARP_RAW[sharp] : 1) * dmg;
+  const eleBase = ele ? elementValue * ehz / 100 * (sharp ? SHARP_ELE[sharp] : 1) * elemDmg * dmg : 0;
+  const normal = { raw: rawBase, ele: eleBase };
+  const critHit = { raw: rawBase * cm, ele: eleBase * ecm };
+  const expected = { raw: rawBase * (1 - p) + rawBase * cm * p, ele: eleBase * (1 - p) + eleBase * ecm * p };
+  const sum = (o) => o.raw + o.ele;
+  return {
+    attack, affinity, critMul: crit, elementValue, element: ele, hitType, hitzone: hz, eleHitzone: ehz, sharp,
+    weak: ctx.weak, weakEle: ctx.weakEle,
+    normal: sum(normal), crit: sum(critHit), expected: sum(expected),
+    parts: { normal, crit: critHit, expected },
+    max: Math.max(sum(normal), sum(critHit)), // 最大ダメージ（会心時。マイナス会心なら非会心）
+    active,
+  };
+}

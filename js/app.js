@@ -1,5 +1,6 @@
 import { getState, getGame, setGame, update, save, exportJSON, importJSON, resetAll, uid, setNormalizer, onChange } from "./store.js";
 import { norm, match, matchAny, score, resolveByScore } from "./search.js";
+import { calcHit, skillKind, SKILL_EFFECTS, WEAPON_HIT, HIT_LABEL, ELEMENTS, ELEMENT_LABEL, WEAK_RAW, WEAK_ELE } from "./calc.js";
 
 // ======================================================================
 // ゲームタイトル定義
@@ -848,6 +849,7 @@ function renderSearch() {
     <button class="btn hide" data-act="cancel">中止</button>
   </div>
   <div class="progress" id="progress"></div>`;
+  view.insertAdjacentHTML("afterbegin", searchSegHTML());
 }
 
 function sbWeaponSection() {
@@ -1067,9 +1069,16 @@ function freeHTML(free, freeW) {
   return h.trim() || "なし";
 }
 
+// 検索タブの上部: 条件と結果の切り替え（検索しないと結果は出ないので、同じタブにまとめる）
+function searchSegHTML() {
+  const n = last ? last.out.results.length : null;
+  return `<div class="seg search-seg" data-search-seg>
+    <button data-sseg="search" class="${tab === "search" ? "on" : ""}">条件</button>
+    <button data-sseg="results" class="${tab === "results" ? "on" : ""}">結果${n != null ? ` <span class="cnt">${n.toLocaleString()}</span>` : ""}</button></div>`;
+}
 function renderResults() {
   if (!last) {
-    view.innerHTML = '<h2>検索結果</h2><div class="card"><p class="muted">まだ検索していません</p></div>';
+    view.innerHTML = searchSegHTML() + '<div class="card"><p class="muted">まだ検索していません</p></div>';
     return;
   }
   const { out } = last;
@@ -1093,6 +1102,7 @@ function renderResults() {
     <div class="list cols" style="margin-top:10px">${shown.map((r) => resultCard(r, last.targets)).join("")}</div>
     ${list.length > resultShown ? `<button class="btn block" style="margin-top:10px" data-act="more">さらに表示（残り ${(list.length - resultShown).toLocaleString()}件）</button>` : ""}
   `;
+  view.insertAdjacentHTML("afterbegin", searchSegHTML());
 }
 
 function itemTag(it) {
@@ -1121,7 +1131,7 @@ function resultCard(r, targets) {
     <div class="res-head"><span class="no">#${r._i + 1}</span>
       <span class="muted small">防御 <b>${r.def}</b></span>
       <span class="muted small">空き ${freeHTML(r.free, r.freeW)}</span>
-      <button class="btn sm right" data-act="save-set" data-i="${r._i}">${ICON_STAR}保存</button></div>
+      <span class="right"></span>${isW() ? "" : `<button class="btn sm" data-act="res-calc" data-i="${r._i}">火力</button>`}<button class="btn sm" data-act="save-set" data-i="${r._i}">${ICON_STAR}保存</button></div>
     <table class="pieces">${rows}</table>
     <div class="chips" style="margin-top:6px">${skillChips(skills, { targets, result: true })}</div>
     <div class="muted small" style="margin-top:4px">耐性 ${RES_LABEL.map((l, i) => l + r.res[i]).join(" ")}</div>
@@ -1153,6 +1163,195 @@ function snapshot(r) {
     }),
     skills: r.skills, def: r.def, res: r.res, free: r.free, freeW: r.freeW, freeCount: r.freeCount, freeCap: r.freeCap, memo: "",
   };
+}
+
+// ======================================================================
+// 画面: 火力（サンブレイク）
+//  武器・モンスターの部位・スキル（オンオフ可）から、1ヒットのダメージ（期待値・最大）と会心率を出す。
+//  基準はモーション値100の1ヒット。登録した技（モーション値）にも切り替えられる。
+// ======================================================================
+let CALC = null; // data/calc_sb.json
+async function loadCalcData() {
+  if (CALC) return CALC;
+  const res = await fetch("data/calc_sb.json", { cache: "no-cache" });
+  if (!res.ok) throw new Error(res.status + " data/calc_sb.json");
+  CALC = await res.json();
+  return CALC;
+}
+function calcState() {
+  const st = S();
+  if (!st.calc) st.calc = { weaponId: "", weapon: { type: "太刀", attack: 200, affinity: 0, element: "", elementValue: 0, sharp: "white" }, monsterId: "", part: 0, mv: 100, moveId: "", hitType: "", skills: [], showOther: false };
+  if (!st.moves) st.moves = [];
+  return st.calc;
+}
+const KIND_ORDER = { always: 0, auto: 1, cond: 2, unsupported: 3, other: 4 };
+function calcSkillsFrom(skills) {
+  return Object.entries(skills || {}).filter(([, v]) => v > 0)
+    .map(([name, lv]) => ({ name, lv, on: skillKind(name) !== "cond", stack: 1 }))
+    .sort((a, b) => KIND_ORDER[skillKind(a.name)] - KIND_ORDER[skillKind(b.name)]);
+}
+// 結果・マイセットから火力画面へ（スキルと登録武器を引き継ぐ）
+function openCalcWith(skills, weaponKey) {
+  if (isW()) { toast("ワイルズの火力計算は準備中です"); return; }
+  update((s) => {
+    const c = calcState();
+    c.skills = calcSkillsFrom(skills);
+    const id = (weaponKey || "").startsWith("w:") ? weaponKey.slice(2) : "";
+    const w = id && s.weapons.find((x) => x.id === id);
+    if (w) {
+      c.weaponId = w.id;
+      c.weapon = { type: w.type, attack: w.attack || c.weapon.attack, affinity: w.affinity || 0, element: w.element || "", elementValue: w.elementValue || 0, sharp: w.sharp || "white" };
+      c.hitType = "";
+    }
+  });
+  setTab("calc");
+  toast("スキルを読み込みました");
+}
+function calcInputs() {
+  const c = calcState();
+  const mon = CALC.monsters.find((m) => m.id === c.monsterId) || CALC.monsters[0];
+  const part = mon.parts[c.part] || mon.parts[0];
+  const skillMax = Object.fromEntries(M.skills.map((x) => [x.name, x.max]));
+  const on = {}, stacks = {};
+  for (const x of c.skills) {
+    if (!x.on || !SKILL_EFFECTS[x.name]) continue;
+    on[x.name] = x.lv;
+    if (SKILL_EFFECTS[x.name].stack) stacks[x.name] = x.stack ?? 1;
+  }
+  const opts = { mv: c.mv || 100, hitType: c.hitType || "", stacks, skillMax };
+  return { c, mon, part, on, opts };
+}
+const f1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
+function calcSummaryHTML() {
+  const { c, mon, part, on, opts } = calcInputs();
+  const r = calcHit(c.weapon, on, part, opts);
+  const affTxt = `${r.affinity > 0 ? "+" : ""}${Math.round(r.affinity)}%`;
+  return `<div class="calc-sum" id="calc-sum">
+    <div class="cs-main"><span class="lbl">期待値</span><b>${f1(r.expected)}</b><span class="muted small">${esc(mon.name)}・${esc(part.name)}（${HIT_LABEL[r.hitType]}${r.hitzone}${r.element ? `・${ELEMENT_LABEL[r.element]}${r.eleHitzone}` : ""}）</span></div>
+    <div class="cs-sub">
+      <span>最大 <b>${f1(r.max)}</b></span><span>非会心 ${f1(r.normal)}</span>
+      <span>攻撃力 ${f1(r.attack)}</span><span>会心率 <b>${affTxt}</b></span><span>会心倍率 ×${r.affinity >= 0 ? r.critMul.toFixed(2) : "0.75"}</span>
+      ${r.element ? `<span>${ELEMENT_LABEL[r.element]}属性 ${f1(r.elementValue)}</span>` : ""}
+      <span class="muted">モーション値${opts.mv}</span>
+    </div></div>`;
+}
+function calcChartHTML() {
+  const { c, mon, on, opts } = calcInputs();
+  const rows = mon.parts.map((p, i) => ({ i, p, r: calcHit(c.weapon, on, p, opts) }));
+  const max = Math.max(1, ...rows.map((x) => x.r.expected));
+  return `<div class="calc-chart" id="calc-chart">${rows.map(({ i, p, r }) => {
+    const raw = r.parts.expected.raw / max * 100, ele = r.parts.expected.ele / max * 100;
+    return `<button type="button" class="bar-row ${i === c.part ? "sel" : ""}" data-cpart="${i}" aria-label="${esc(p.name)} 期待値${f1(r.expected)}">
+      <span class="bn">${esc(p.name)}</span>
+      <span class="bt"><span class="br" style="width:${raw.toFixed(1)}%"></span><span class="be" style="width:${ele.toFixed(1)}%"></span></span>
+      <span class="bv">${f1(r.expected)}</span></button>`;
+  }).join("")}</div>
+  <div class="legend"><span><i class="br"></i>物理</span>${calcInputs().c.weapon.element && ELEMENTS.includes(calcInputs().c.weapon.element) ? '<span><i class="be"></i>属性</span>' : ""}</div>`;
+}
+function calcSkillRowsHTML() {
+  const { c, part, on, opts } = calcInputs();
+  const r = calcHit(c.weapon, on, part, opts);
+  const list = c.skills.map((x, i) => ({ x, i, kind: skillKind(x.name) }));
+  const shown = list.filter((y) => y.kind !== "other" || c.showOther);
+  const others = list.filter((y) => y.kind === "other").length;
+  const rows = shown.map(({ x, i, kind }) => {
+    const e = SKILL_EFFECTS[x.name];
+    const max = SKILL[x.name]?.max || 7;
+    let note = "";
+    if (kind === "cond") note = e.cond;
+    else if (kind === "auto") note = x.on ? (r.active.includes(x.name) ? "自動: 発動中" : "自動: この部位では発動しない") : "自動";
+    else if (kind === "unsupported") note = "計算外（効果量が非公開）";
+    else if (kind === "other") note = "火力に関係しない";
+    else if ((e?.element || e?.elements) && !r.active.includes(x.name) && x.on) note = "武器の属性と違うため無効";
+    const live = x.on && r.active.includes(x.name);
+    const canToggle = kind !== "unsupported" && kind !== "other";
+    return `<div class="csk ${live ? "live" : ""}" data-csk="${i}">
+      <input type="checkbox" class="mini-switch" data-act="c-sk-on" ${x.on && canToggle ? "checked" : ""} ${canToggle ? "" : "disabled"} aria-label="${esc(x.name)}を有効にする">
+      <span class="cn"><button type="button" class="sk-link" data-skill-info="${esc(x.name)}">${esc(x.name)}</button>${note ? `<small>${esc(note)}</small>` : ""}</span>
+      ${e?.stack ? `<select data-act="c-sk-stack" aria-label="${esc(x.name)}の回数">${[2, 1].map((n) => `<option value="${n}" ${(x.stack ?? 1) === n ? "selected" : ""}>${n}回</option>`).join("")}</select>`
+        : `<select data-act="c-sk-lv" aria-label="${esc(x.name)}のLv">${lvOptions(max, x.lv)}</select>`}
+      <button class="btn sm icon danger" data-act="c-sk-del" aria-label="${esc(x.name)}を外す">✕</button></div>`;
+  }).join("");
+  return (rows || '<p class="muted" style="margin:0">スキルなし</p>') +
+    (others ? `<button class="btn sm" data-act="c-other" style="margin-top:8px">${c.showOther ? "火力に関係しないスキルを隠す" : `火力に関係しないスキル ${others}件を表示`}</button>` : "");
+}
+function renderCalc() {
+  if (isW()) {
+    view.innerHTML = '<h2>火力</h2><div class="card"><p class="muted" style="margin:0">ワイルズの火力計算は準備中です（サンブレイクから対応しています）</p></div>';
+    return;
+  }
+  if (!CALC) {
+    view.innerHTML = '<p class="loading">データ読み込み中…</p>';
+    loadCalcData().then(() => { if (tab === "calc") renderCalc(); }, (e) => { view.innerHTML = `<div class="notice">データの読み込みに失敗しました: ${esc(e.message)}</div>`; });
+    return;
+  }
+  const st = S();
+  const c = calcState();
+  const mon = CALC.monsters.find((m) => m.id === c.monsterId) || CALC.monsters[0];
+  const w = c.weapon;
+  const ranged = isRangedType(w.type);
+  const hit = c.hitType || WEAPON_HIT[w.type] || "cut";
+  const moves = st.moves.filter((m) => m.type === w.type);
+  const ele = ELEMENTS.includes(w.element) ? w.element : "";
+  view.innerHTML = `
+    ${calcSummaryHTML()}
+    ${fsec("武器", `
+      ${fld("登録武器", `<select data-act="c-weapon"><option value="">手入力</option>${st.weapons.map((x) => `<option value="${x.id}" ${c.weaponId === x.id ? "selected" : ""}>No.${x.no} ${esc(x.name)}${x.attack ? "" : "（性能未入力）"}</option>`).join("")}</select>`)}
+      ${fld("武器種", `<select data-act="c-wtype">${SB_WEAPON_TYPES.map((t) => `<option ${t === w.type ? "selected" : ""}>${t}</option>`).join("")}</select>`)}
+      <div data-calc-weapon>${weaponStatFields(w, { noSharp: ranged })}</div>`)}
+    ${fsec("モンスター・部位", `
+      ${fld("モンスター", `<select data-act="c-mon">${CALC.monsters.map((m) => `<option value="${m.id}" ${m.id === mon.id ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select>`)}
+      <div class="hz-wrap"><table class="hz"><thead><tr><th>部位</th>${["cut", "blunt", "shot"].map((k) => `<th class="${k === hit ? "cur" : ""}">${HIT_LABEL[k]}</th>`).join("")}${ELEMENTS.map((k) => `<th class="${k === ele ? "cur" : ""}">${ELEMENT_LABEL[k]}</th>`).join("")}</tr></thead>
+        <tbody>${mon.parts.map((p, i) => `<tr data-cpart="${i}" class="${i === c.part ? "sel" : ""}"><th>${esc(p.name)}</th>${["cut", "blunt", "shot"].map((k) => `<td class="${p[k] >= WEAK_RAW ? "weak" : ""}">${p[k]}</td>`).join("")}${ELEMENTS.map((k) => `<td class="${p[k] >= WEAK_ELE ? "weak-e" : ""}">${p[k]}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`)}
+    ${fsec("攻撃", `<div class="g2">
+        ${fld("肉質", `<select data-act="c-hit">${["cut", "blunt", "shot"].map((k) => `<option value="${k}" ${k === hit ? "selected" : ""}>${HIT_LABEL[k]}${k === (WEAPON_HIT[w.type] || "cut") ? "（標準）" : ""}</option>`).join("")}</select>`)}
+        ${fld("モーション値", `<input type="number" inputmode="numeric" min="1" data-act="c-mv" value="${c.mv || 100}">`)}</div>
+      ${fld("技", `<div class="row nowrap"><select data-act="c-move" class="grow"><option value="">基準（モーション値100）</option>${moves.map((m) => `<option value="${m.id}" ${c.moveId === m.id ? "selected" : ""}>${esc(m.name)}（${m.mv}）</option>`).join("")}<option value="__new">＋技を登録…</option></select>
+        ${c.moveId ? '<button class="btn sm icon danger" data-act="c-move-del" aria-label="この技を削除">✕</button>' : ""}</div>`)}`)}
+    ${fsec("スキル", `<div id="calc-skills">${calcSkillRowsHTML()}</div><button class="btn sm" data-act="c-sk-add" style="margin-top:8px">＋スキル追加</button>`)}
+    ${fsec("部位ごとの期待値", calcChartHTML())}`;
+  bindWeaponStatFields(view.querySelector("[data-calc-weapon]"));
+}
+// 数値入力中は画面全体を描き直さず、結果だけ更新する（入力欄のフォーカスを保つ）
+function refreshCalc() {
+  const sum = document.getElementById("calc-sum");
+  if (!sum) return;
+  sum.outerHTML = calcSummaryHTML();
+  const ch = document.getElementById("calc-chart");
+  if (ch) ch.parentElement.innerHTML = calcChartHTML();
+  const sk = document.getElementById("calc-skills");
+  if (sk) sk.innerHTML = calcSkillRowsHTML();
+}
+function calcReadWeapon() {
+  const box = view.querySelector("[data-calc-weapon]");
+  if (!box) return;
+  const c = calcState();
+  const v = readWeaponStats(box);
+  if (isRangedType(c.weapon.type)) v.sharp = c.weapon.sharp;
+  c.weapon = { ...c.weapon, ...v };
+  c.weaponId = ""; // 手で変えたら「手入力」扱い
+  const sel = view.querySelector('[data-act="c-weapon"]');
+  if (sel) sel.value = "";
+  save();
+}
+function moveForm() {
+  const c = calcState();
+  openModal({
+    title: `技を登録（${c.weapon.type}）`,
+    body: fsec("", fld("技の名前", '<input type="text" data-name placeholder="例: 気刃大回転斬り" maxlength="30">') +
+      fld("モーション値", '<input type="number" inputmode="numeric" min="1" data-mv placeholder="例: 40">')),
+    foot: '<button class="btn" data-close>キャンセル</button><button class="btn primary" data-save>保存</button>',
+    onMount(m, close) {
+      m.querySelector("[data-save]").addEventListener("click", () => {
+        const name = m.querySelector("[data-name]").value.trim();
+        const mv = +m.querySelector("[data-mv]").value;
+        if (!name || !(mv > 0)) { toast("名前とモーション値を入れてください"); return; }
+        const id = uid();
+        update((s) => { s.moves.push({ id, type: c.weapon.type, name, mv }); const cc = calcState(); cc.moveId = id; cc.mv = mv; });
+        close(); toast("登録しました"); renderCalc();
+      });
+    },
+  });
 }
 
 // ======================================================================
@@ -1591,25 +1790,80 @@ function weaponView() {
 </div>
     <div class="list cols" style="margin-top:10px">${arr.map((w) => `<div class="item ${w.enabled === false ? "off" : ""}" data-wid="${w.id}">
       <div class="ttl"><span class="grow">${esc(w.name)}${regNoHTML(w.no)}${w.note ? ` <span class="pnote">${esc(w.note)}</span>` : ""}</span>${slotsHTML(w.slots, { pad: true })}</div>
-      <div class="meta"><span>${esc(w.type || "")}</span></div>
+      <div class="meta"><span>${esc(w.type || "")}</span>${weaponStatText(w) ? `<span>${esc(weaponStatText(w))}</span>` : ""}</div>
       <div class="acts"><label class="inline"><input type="checkbox" class="mini-switch" data-act="w-enable" ${w.enabled !== false ? "checked" : ""}>検索対象</label>
       <span class="right"></span><button class="btn sm" data-act="w-edit">編集</button><button class="btn sm danger" data-act="w-del">削除</button></div></div>`).join("") || '<p class="muted">未登録</p>'}</div>`;
 }
+// ---- 武器の性能（ゲーム画面の表示値。百竜スキル・傀異錬成の効果込み）: 登録画面と火力画面で共用 ----
+const ELEM_OPTS = [["", "なし"], ["fire", "火"], ["water", "水"], ["thunder", "雷"], ["ice", "氷"], ["dragon", "龍"], ["poison", "毒"], ["paralysis", "麻痺"], ["sleep", "睡眠"], ["blast", "爆破"]];
+const SHARP_OPTS = [["purple", "紫"], ["white", "白"], ["blue", "青"], ["green", "緑"], ["yellow", "黄"], ["orange", "橙"], ["red", "赤"]];
+function affOptions(cur) {
+  let h = "";
+  for (let v = 100; v >= -100; v--) h += `<option value="${v}" ${v === (cur || 0) ? "selected" : ""}>${v > 0 ? "+" : ""}${v}%</option>`;
+  return h;
+}
+function weaponStatFields(w, opt = {}) {
+  const x = w || {};
+  return `<div class="g2">
+      ${fld("攻撃力", `<input type="number" inputmode="numeric" min="0" data-ws="attack" value="${x.attack || ""}" placeholder="例: 200">`)}
+      ${fld("会心率", `<select data-ws="affinity">${affOptions(x.affinity)}</select>`)}
+    </div>
+    <div class="g2">
+      ${fld("属性", `<select data-ws="element">${ELEM_OPTS.map(([k, l]) => `<option value="${k}" ${(x.element || "") === k ? "selected" : ""}>${l}</option>`).join("")}</select>`)}
+      ${fld("属性値", `<input type="number" inputmode="numeric" min="0" data-ws="elementValue" value="${x.elementValue || ""}" placeholder="0" ${x.element ? "" : "disabled"}>`)}
+    </div>
+    ${opt.noSharp ? "" : `<div class="g2">${fld("斬れ味（使う色）", `<select data-ws="sharp">${SHARP_OPTS.map(([k, l]) => `<option value="${k}" ${(x.sharp || "white") === k ? "selected" : ""}>${l}</option>`).join("")}</select>`)}<span></span></div>`}`;
+}
+// 属性「なし」のときは属性値を入力不可に
+function bindWeaponStatFields(m, onChange) {
+  m.addEventListener("change", (e) => {
+    if (e.target.matches('[data-ws="element"]')) {
+      const ev = m.querySelector('[data-ws="elementValue"]');
+      ev.disabled = !e.target.value;
+      if (!e.target.value) ev.value = "";
+    }
+    if (e.target.closest("[data-ws]") && onChange) onChange();
+  });
+  if (onChange) m.addEventListener("input", (e) => { if (e.target.matches('input[data-ws]')) onChange(); });
+}
+function readWeaponStats(m) {
+  const v = (k) => m.querySelector(`[data-ws="${k}"]`);
+  const element = v("element").value;
+  return {
+    attack: Math.max(0, +v("attack").value || 0),
+    affinity: +v("affinity").value || 0,
+    element,
+    elementValue: element ? Math.max(0, +v("elementValue").value || 0) : 0,
+    sharp: v("sharp") ? v("sharp").value : "white",
+  };
+}
+function weaponStatText(w) {
+  if (!w || !w.attack) return "";
+  const e = w.element ? `・${ELEM_LABEL_JA[w.element]}${w.elementValue || 0}` : "";
+  const sharp = isRangedType(w.type) ? "" : `・${(SHARP_OPTS.find((x) => x[0] === (w.sharp || "white")) || [])[1]}`;
+  return `攻撃${w.attack}・会心${w.affinity > 0 ? "+" : ""}${w.affinity || 0}%${e}${sharp}`;
+}
+const ELEM_LABEL_JA = Object.fromEntries(ELEM_OPTS);
+const isRangedType = (t) => ["弓", "ライトボウガン", "ヘビィボウガン"].includes(t);
+
 function weaponForm(w) {
   const cur = w ? JSON.parse(JSON.stringify(w)) : { id: uid(), name: "", type: SB_WEAPON_TYPES[0], slots: [], note: "", enabled: true, createdAt: Date.now() };
   openModal({
     title: w ? "武器を編集" : "武器を登録",
     body: fsec("武器", fld("名前", `<input type="text" data-name value="${esc(cur.name)}" placeholder="例: 天上天下天地無双刀">`) +
         fld("武器種", `<select data-type>${SB_WEAPON_TYPES.map((t) => `<option ${t === cur.type ? "selected" : ""}>${t}</option>`).join("")}</select>`)) +
+      fsec("性能（火力計算用）", weaponStatFields(cur)) +
       fsec("スロット", slotSelects(cur.slots, "slot")) +
       fsec("", fld("メモ", `<input type="text" data-note value="${esc(cur.note || "")}">`)),
     foot: '<button class="btn" data-close>キャンセル</button><button class="btn primary" data-save>保存</button>',
     onMount(m, close) {
+      bindWeaponStatFields(m);
       m.querySelector("[data-save]").addEventListener("click", () => {
         cur.name = m.querySelector("[data-name]").value.trim() || cur.type;
         cur.type = m.querySelector("[data-type]").value;
         cur.slots = readSlots(m, "slot");
         cur.note = m.querySelector("[data-note]").value;
+        Object.assign(cur, readWeaponStats(m));
         if (!okToSave("weapons", cur)) return;
         update((st) => {
           const i = st.weapons.findIndex((x) => x.id === cur.id);
@@ -1726,7 +1980,7 @@ const DUP_SIG = {
   qurious: (q) => [q.base, descJoin(q.slots), Object.entries(q.delta || {}).filter(([, v]) => v).map(([k, v]) => k + ":" + v).sort().join("|"), q.defDelta || 0, (q.resDelta || []).map((v) => v || 0).join(".")].join("/"),
   charms: (c) => [(c.skills || []).filter((x) => x[0]).map(([k, v]) => k + ":" + v).sort().join("|"), descJoin(c.slots), descJoin(c.wslots)].join("/"),
   artians: (a) => [a.type, Object.keys(a.skills || {}).sort().join("|"), descJoin(a.wslots)].join("/"),
-  weapons: (w) => [w.name, w.type, descJoin(w.slots)].join("/"),
+  weapons: (w) => [w.name, w.type, descJoin(w.slots), w.attack || 0, w.affinity || 0, w.element || "", w.elementValue || 0, w.sharp || ""].join("/"),
   savedConds: (x) => condSig(x.cond),
   mysets: (x) => (x.pieces || []).map((p) => [p.part, p.name, p.note, (p.decos || []).map((d) => d.deco || "-").join(".")].join(":")).join("/"),
 };
@@ -1972,7 +2226,7 @@ function renderMysets() {
       return `<div class="item" data-sid="${x.id}">
         <div class="res-head"><input type="text" class="grow" data-act="set-memo" value="${esc(x.memo || "")}" placeholder="メモ（例: 太刀 火力）">
           <button class="btn sm danger" data-act="set-del">削除</button></div>
-        <div class="row" style="margin-top:6px"><button class="btn sm" data-act="set-load-cond">条件を呼び出す</button><button class="btn sm" data-act="set-save-cond">条件を保存</button></div>
+        <div class="row" style="margin-top:6px"><button class="btn sm" data-act="set-load-cond">条件を呼び出す</button><button class="btn sm" data-act="set-save-cond">条件を保存</button>${isW() ? "" : '<button class="btn sm" data-act="set-calc">火力</button>'}</div>
         <div class="muted small" style="margin-top:4px">${new Date(x.savedAt).toLocaleString("ja-JP")} ／ 防御 <b>${x.def}</b> ／ 空き ${freeHTML(x.free, x.freeW)}</div>
         <table class="pieces">${x.pieces.map((p) => pieceRowHTML({
           part: p.part, tag: itemTag({ kind: p.kind, key: p.key }), name: p.name, no: p.no, note: p.note,
@@ -2028,7 +2282,7 @@ let helpBack = null;   // { tab, equipTab, scroll }
 function helpTopics() {
   const w = isW();
   return [
-    ["search", "検索"], ["results", "結果"], ["armor", "防具"],
+    ["search", "検索"], ["results", "結果"], ["calc", "火力"], ["armor", "防具"],
     w ? ["artian", "アーティア"] : ["qurious", "傀異錬成"],
     ["charm", "護石"], ["weapon", "武器"], ["deco", "装飾品"], ["mysets", "マイセット"], ["settings", "設定"],
   ];
@@ -2079,6 +2333,29 @@ function helpBody(key) {
       <p>護石は、登録した${w ? "光るお守りと固定護石（未所持OFF時は所持登録したもの）" : "護石すべて"}が候補です。${w ? "" : "性別は設定タブで指定します。"}</p>
       <h3>検索</h3>
       <p>結果タブに切り替わります。時間がかかるときは<b>中止</b>できます。</p>`;
+    case "calc": return w ? `<p>ワイルズの火力計算は準備中です（サンブレイクから対応しています）。</p>` : `
+      <h3>できること</h3>
+      <p>武器・モンスターの部位・スキルから、1回の攻撃の<b>期待値</b>（会心率を考慮した平均）・<b>最大</b>（会心時）・<b>会心率</b>を計算します。作ったスキル構成の火力の確認や比較に使います。数値は<b>目安</b>です。</p>
+      <h3>使い方</h3>
+      <ul>
+        <li><b>スキルの読み込み</b>: 検索結果やマイセットの<b>火力</b>で、そのスキルと登録武器を読み込みます。<b>＋スキル追加</b>で手で足すこともできます。</li>
+        <li><b>武器</b>: 登録武器を選ぶと、登録した性能（攻撃力・会心率・属性・斬れ味）が入ります。その場で数値を変えて試すこともできます（「手入力」になり、登録内容は変わりません）。性能は<b>装備 &gt; 武器</b>で、ゲーム画面の表示値（百竜スキル・傀異錬成込み）を登録します。</li>
+        <li><b>モンスター・部位</b>: 表の行（または下のグラフの棒）を押すと、その部位で計算します。<span style="color:var(--ng);font-weight:800">赤字</span>は肉質45以上（弱点特効が発動）、<span style="color:#1d6fd6;font-weight:800">青字</span>は属性肉質20以上（弱点特効【属性】が発動）です。</li>
+        <li><b>攻撃</b>: 基準はモーション値100の1ヒットです。<b>技を登録</b>で、武器種ごとに技の名前とモーション値を保存できます。肉質（斬・打・弾）は武器種から自動で選びます。</li>
+        <li><b>スキルのオンオフ</b>: スイッチで効果を入れたり外したりできます。発動に条件があるスキル（挑戦者など）は、条件を下に表示し、初期はオフです。弱点特効などは部位の肉質から<b>自動</b>で判定します。緑色の名前は、いま効果が乗っているスキルです。</li>
+        <li><b>計算外</b>: 効果量がゲーム内に数値で書かれていないスキル（伏魔響命・業鎧【修羅】・奮闘・冰気錬成・血氣覚醒・狂竜症【蝕】など）は計算しません。</li>
+      </ul>
+      <h3>計算式</h3>
+      <ul>
+        <li>物理 = 攻撃力 × モーション値/100 × 肉質/100 × 斬れ味補正 × 会心補正</li>
+        <li>属性 = 属性値 × 属性肉質/100 × 斬れ味補正（属性） × 属性会心補正</li>
+        <li>攻撃力 = 武器の攻撃力 × 倍率 ＋ 加算（スキル詳細の「〜倍し、＋〜」の順）</li>
+        <li>会心補正: 会心時 ×1.25（超会心で最大×1.4）。マイナス会心時 ×0.75。会心率は−100〜100%</li>
+        <li>斬れ味補正（物理/属性）: 紫1.39/1.25・白1.32/1.15・青1.2/1.0625・緑1.05/1.0・黄1.0/0.75・橙0.75/0.5・赤0.5/0.25</li>
+        <li>含まないもの: モンスターの怒り・クエストによる防御率、属性値の上限、武器種ごとの特殊な補正</li>
+      </ul>
+      <h3>データ</h3>
+      <p>肉質: Kiranico の値（LinuxExCalibur/mhrise-damage-calculator 経由、MIT）。モンスター名はゲーム内の表記、部位名は翻訳です。スキルの効果量はゲーム内のスキル詳細の数値です。</p>`;
     case "results": return `
       <h3>見方</h3>
       <ul>
@@ -2087,6 +2364,7 @@ function helpBody(key) {
         ${w ? `<li>${ex(slotTag(3, "W"))} 丸は武器用スロット、${ex(slotTag(3, "A"))} 四角は防具用スロットです。武器用の装飾品は武器用スロットにだけ付きます。</li>` : ""}
         <li>スキルの色: <span class="chip ok">緑</span> 条件を達成、<span class="chip ng">赤</span> 未達（希望スキル）。</li>
         ${w ? "<li>シリーズ／グループスキルは「4pt→力自慢Ⅱ」のようにポイントと発動スキルを表示します。</li>" : ""}
+        <li><b>火力</b>: その組み合わせのスキルと武器で、火力タブを開きます。</li>
         <li><b>同等+N</b>: 条件スキルとスロットが同じ装備が他にN件あります。押すと一覧を表示します。</li>
         <li>スキル名（色付きのラベルや、装備名の下のスキル）を押すと、スキル内容とスキル詳細を表示します。</li>
         <li><b>${ICON_STAR}保存</b>: マイセットに保存します。同じ組み合わせが保存済みなら確認します。</li>
@@ -2229,7 +2507,7 @@ document.getElementById("help-btn").addEventListener("click", openHelp);
 // 下部タブの選択表示。見た目（on）に加え、読み上げ機能にも現在の画面を伝える（aria-current）
 function markTabs(t) {
   document.querySelectorAll("#tabbar button").forEach((b) => {
-    const on = b.dataset.tab === t;
+    const on = b.dataset.tab === (t === "results" ? "search" : t);
     b.classList.toggle("on", on);
     if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   });
@@ -2240,7 +2518,7 @@ function markTabs(t) {
   // 履歴は積まない（replaceState）: ホーム画面アプリには戻るボタンがなく、戻る操作で画面が行き来すると混乱するため
   if (TABS.includes(t) && location.hash !== "#" + t) history.replaceState(null, "", "#" + t);
 }
-const TABS = ["search", "results", "equip", "mysets", "settings"];
+const TABS = ["search", "results", "calc", "equip", "mysets", "settings"];
 function setTab(t) {
   tab = t;
   helpBack = null;
@@ -2252,6 +2530,7 @@ function rerender() {
   if (!M) return;
   if (tab === "search") renderSearch();
   else if (tab === "results") renderResults();
+  else if (tab === "calc") renderCalc();
   else if (tab === "equip") renderEquip();
   else if (tab === "mysets") renderMysets();
   else if (tab === "help") renderHelp();
@@ -2278,8 +2557,56 @@ function refocus(act, pos) {
   if (el) { el.focus(); el.setSelectionRange(pos, pos); }
 }
 
+// ---- 火力画面の操作 ----
+function calcOnInput(t) {
+  const c = calcState();
+  if (t.dataset.act === "c-mv") {
+    c.mv = Math.max(1, +t.value || 100);
+    c.moveId = "";
+    const sel = view.querySelector('[data-act="c-move"]');
+    if (sel) sel.value = "";
+    save(); refreshCalc(); return true;
+  }
+  if (t.matches("input[data-ws]")) { calcReadWeapon(); refreshCalc(); return true; }
+  return false;
+}
+function calcOnChange(t) {
+  const c = calcState();
+  const act = t.dataset.act;
+  if (t.matches("select[data-ws]")) { calcReadWeapon(); refreshCalc(); return true; }
+  if (act === "c-weapon") {
+    const w = S().weapons.find((x) => x.id === t.value);
+    update(() => {
+      c.weaponId = w ? w.id : "";
+      if (w) { c.weapon = { type: w.type, attack: w.attack || 0, affinity: w.affinity || 0, element: w.element || "", elementValue: w.elementValue || 0, sharp: w.sharp || "white" }; c.hitType = ""; c.moveId = ""; c.mv = 100; }
+    });
+    if (w && !w.attack) toast("この武器は性能が未入力です（装備 > 武器で入力）");
+    renderCalc(); return true;
+  }
+  if (act === "c-wtype") { update(() => { c.weapon.type = t.value; c.hitType = ""; c.moveId = ""; c.mv = 100; c.weaponId = ""; }); renderCalc(); return true; }
+  if (act === "c-mon") { update(() => { c.monsterId = t.value; c.part = 0; }); renderCalc(); return true; }
+  if (act === "c-hit") { update(() => { c.hitType = t.value === (WEAPON_HIT[c.weapon.type] || "cut") ? "" : t.value; }); renderCalc(); return true; }
+  if (act === "c-move") {
+    if (t.value === "__new") { t.value = c.moveId || ""; moveForm(); return true; }
+    const m = S().moves.find((x) => x.id === t.value);
+    update(() => { c.moveId = m ? m.id : ""; c.mv = m ? m.mv : 100; });
+    renderCalc(); return true;
+  }
+  const row = t.closest("[data-csk]");
+  if (row) {
+    const x = c.skills[+row.dataset.csk];
+    if (!x) return true;
+    if (act === "c-sk-on") x.on = t.checked;
+    if (act === "c-sk-lv") x.lv = +t.value;
+    if (act === "c-sk-stack") x.stack = +t.value;
+    save(); refreshCalc(); return true;
+  }
+  return false;
+}
+
 view.addEventListener("input", (e) => {
   const t = e.target;
+  if (tab === "calc" && calcOnInput(t)) return;
   const act = t.dataset.act;
   const pos = t.selectionStart;
   if (act === "armor-q") { S().ui.armorQ = t.value; save(); debounced(() => { document.getElementById("armor-list").innerHTML = armorRows(armorFilterList()); }); }
@@ -2297,6 +2624,7 @@ view.addEventListener("input", (e) => {
 
 view.addEventListener("change", (e) => {
   const t = e.target;
+  if (tab === "calc" && calcOnChange(t)) return;
   const act = t.dataset.act;
   if (t.dataset.opt) { update((s) => { s.simOpts[t.dataset.opt] = t.checked; }); rerender(); return; }
   if (t.dataset.ui) { update((s) => { s.ui[t.dataset.ui] = t.checked; }); rerender(); return; }
@@ -2352,10 +2680,12 @@ view.addEventListener("change", (e) => {
 });
 
 view.addEventListener("click", (e) => {
-  const el = e.target.closest("[data-act],[data-et],[data-ap],[data-qp],[data-ds],[data-dt],[data-sx],[data-th],[data-gm],[data-cs],[data-hk]");
+  const el = e.target.closest("[data-act],[data-et],[data-ap],[data-qp],[data-ds],[data-dt],[data-sx],[data-th],[data-gm],[data-cs],[data-hk],[data-sseg],[data-cpart]");
   if (!el || el.tagName === "SELECT" || (el.tagName === "INPUT" && el.type !== "button")) return;
   const st = S();
   if (el.dataset.hk) { helpKey = el.dataset.hk; renderHelp(); return; }
+  if (el.dataset.sseg) { setTab(el.dataset.sseg); return; }
+  if (el.dataset.cpart != null && tab === "calc") { update(() => { calcState().part = +el.dataset.cpart; }); renderCalc(); return; }
   if (el.dataset.et) { equipTab = el.dataset.et; renderEquip(); return; }
   if (el.dataset.gm) { switchGame(el.dataset.gm); return; }
   if (el.dataset.cs) { update((s) => { s.ui.charmSeg = el.dataset.cs; }); renderEquipBody(); return; }
@@ -2484,6 +2814,41 @@ view.addEventListener("click", (e) => {
       save();
       renderEquipBody();
       break;
+    case "c-sk-add": {
+      const c = calcState();
+      pickSkill({
+        title: "火力計算に使うスキル", multi: true, selected: c.skills.map((x) => x.name),
+        onPick(n) { update(() => { c.skills.push({ name: n, lv: SKILL[n].max, on: skillKind(n) !== "cond", stack: 1 }); }); renderCalc(); },
+        onUnpick(n) { update(() => { c.skills = c.skills.filter((x) => x.name !== n); }); renderCalc(); },
+      });
+      break;
+    }
+    case "c-sk-del": {
+      const c = calcState();
+      update(() => { c.skills.splice(+el.closest("[data-csk]").dataset.csk, 1); });
+      renderCalc();
+      break;
+    }
+    case "c-other":
+      update(() => { calcState().showOther = !calcState().showOther; });
+      renderCalc();
+      break;
+    case "c-move-del": {
+      const c = calcState();
+      const m = st.moves.find((x) => x.id === c.moveId);
+      if (m && confirm(`技「${m.name}」を削除しますか？`)) { update((s) => { s.moves = s.moves.filter((x) => x.id !== m.id); c.moveId = ""; c.mv = 100; }); renderCalc(); }
+      break;
+    }
+    case "res-calc": {
+      const r = last.out.results[+el.dataset.i];
+      openCalcWith(r.skills, r.pieces.find((p) => p.part === "weapon")?.items[0]);
+      break;
+    }
+    case "set-calc": {
+      const x = st.mysets.find((y) => y.id === el.closest("[data-sid]").dataset.sid);
+      if (x) openCalcWith(x.skills, (x.pieces || []).find((p) => p.part === "weapon")?.key);
+      break;
+    }
     case "cond-save":
       saveCondDialog();
       break;

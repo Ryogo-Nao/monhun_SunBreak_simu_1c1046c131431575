@@ -23,6 +23,7 @@
 | 全組み合わせ表示 | 条件を満たす組み合わせを列挙（最大件数は100〜100,000件で選択）。同じ性能の装備は「同等装備」としてまとめて表示 |
 | ソート | 検索結果・防具・傀異錬成/アーティア・護石・武器・装飾品・マイセットの全画面で並び替え可（空きスロット数/合計Lv、武器/防具スロット別、防御力、耐性、任意スキルのLv など） |
 | 未所持装備の切替 | 「所持していない…も対象にする」スイッチで、所持登録した装備だけ／全装備を切り替え |
+| 火力計算（SB） | 武器・モンスターの部位・スキル（オンオフ可）から、1ヒットの期待値・最大ダメージ・会心率を計算。部位ごとの肉質表と期待値の棒グラフ。基準はモーション値100、技（モーション値）を登録して切り替え可。検索結果・マイセットから読み込める |
 | マイセット | 気に入った結果を保存・メモ。保存時の検索条件を呼び出し・保存できる |
 | 検索条件の保存 | スキル条件・武器・検索対象・最大件数を名前（ニックネーム、未入力なら「検索条件（番号）」）付きで保存・呼び出し・上書き・複製・削除。呼び出し中の条件を変えると「変更あり」 |
 | 検索条件の共有 | 条件をリンク（`?share=…`）にして、iPhoneの共有メニューやコピーで送る。開くと取り込み確認が出る。貼り付けでも取り込める |
@@ -77,6 +78,7 @@ python3 -m http.server 8000
 | ワイルズ | [WildsSim](https://github.com/EXXXI/WildsSim)（MIT, © 2025 EXXXI）2026/3/4 更新CSV | `tools/convert_wilds.py` | `data/wilds/master.json` |
 
 - 元CSVとライセンスは `data/source/`・`data/wilds/source/` にあります。
+- **火力計算（サンブレイク）**: モンスターの部位肉質は [LinuxExCalibur/mhrise-damage-calculator](https://github.com/LinuxExCalibur/mhrise-damage-calculator)（MIT、Kiranico の値）を `tools/convert_calc_sb.py` で `data/calc_sb.json` に変換。モンスター名はゲーム内テキスト（MHRTextDump）で日本語化、部位名は翻訳。武器の性能は公開データがないため、装備 > 武器 に登録した値（ゲーム画面の表示値）を使う。
 - **スキル内容・スキル詳細（ゲーム内の説明文）**: `tools/skill_text.py` で各 `master.json` に追加しています（テキストの著作権は CAPCOM）。
   - サンブレイク: [dtlnor/MHRTextDump](https://github.com/dtlnor/MHRTextDump) の `Japanese/PlayerSkill_*` から抽出
   - ワイルズ: [LartTyler/mhdb-wilds-data](https://github.com/LartTyler/mhdb-wilds-data)（GPL-3.0）の `output/merged/Skill.json` から抽出
