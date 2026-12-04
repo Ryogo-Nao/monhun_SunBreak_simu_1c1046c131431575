@@ -182,7 +182,7 @@ button.chip.on { background: var(--accent); color: var(--accent-ink); }
 .cond .nm { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cond .ctl { display: flex; gap: 4px; align-items: center; }
 .cond .ctl2 { grid-column: 2 / 4; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.cond select { min-height: 40px; padding: 2px 24px 2px 8px; }
+.cond select { min-height: 44px; padding: 0 34px 0 12px; }
 .cond.req .pri { background: var(--accent); color: var(--accent-ink); }
 
 /* リスト */
@@ -405,7 +405,7 @@ button.chip.sk::after { inset: -6px -2px; }
 .csk .cn small { display: block; font-size: 12px; color: var(--ink2); }
 .csk.live .cn .sk-link { color: var(--ok); font-weight: 700; }
 .csk select { width: 100%; min-width: 0; }
-.csk select { padding-left: 8px; padding-right: 22px; }
+.csk select { padding-left: 10px; padding-right: 30px; background-position: right 10px center; }
 
 /* ===== 横並びの入力欄を揃える ===== */
 /* 段（グリッド）の中の項目は上下の余白を持たない（.field の先頭だけ余白0、だと右の列が下にずれる） */
@@ -418,3 +418,24 @@ button.chip.sk::after { inset: -6px -2px; }
 .field .row.nowrap { gap: 8px; }
 .field .row.nowrap > .btn.icon { width: 44px; min-height: 44px; flex: none; }
 select[disabled], input[disabled] { opacity: .5; }
+
+/* ===== 入力欄・プルダウンの大きさをブラウザに依存させない =====
+   iPhone の Safari はプルダウンを独自の見た目で描き、min-height が効かず入力欄より低くなる。
+   見た目を標準化（appearance: none）し、高さを固定して全ブラウザで同じ大きさにする。 */
+input[type=text], input[type=number], input[type=search], select {
+  -webkit-appearance: none; appearance: none;
+  height: 44px; min-height: 44px; line-height: 1.25; padding-top: 0; padding-bottom: 0;
+  font-size: 16px; border-radius: 9px;
+}
+input[type=search]::-webkit-search-decoration { -webkit-appearance: none; }
+select {
+  padding-left: 12px; padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23879' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 12px center; background-size: 12px 8px;
+}
+input[type=text], input[type=number], input[type=search] { padding-left: 12px; padding-right: 12px; }
+/* 段（2列・3列）は上揃え: 高さが同じなのでラベルも入力欄も揃う */
+.g2, .g3 { align-items: start; }
+/* 火力のスキル行: 状態（キュリアの数・赤ゲージなど）は2行目に、名前とLvの幅で */
+.csk .cst { grid-column: 2 / 4; width: 100%; min-width: 0; }
+.csk .csrc { grid-column: 2 / 5; font-size: 12px; color: var(--ink2); margin-top: -4px; }

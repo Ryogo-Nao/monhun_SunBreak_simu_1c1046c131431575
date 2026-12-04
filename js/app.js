@@ -1,6 +1,6 @@
 import { getState, getGame, setGame, update, save, exportJSON, importJSON, resetAll, uid, setNormalizer, onChange } from "./store.js";
 import { norm, match, matchAny, score, resolveByScore } from "./search.js";
-import { calcHit, skillKind, SKILL_EFFECTS, WEAPON_HIT, HIT_LABEL, ELEMENTS, ELEMENT_LABEL, WEAK_RAW, WEAK_ELE } from "./calc.js";
+import { calcHit, skillKind, SKILL_EFFECTS, WEAPON_HIT, HIT_LABEL, ELEMENTS, ELEMENT_LABEL, WEAK_RAW, WEAK_ELE, AMMO_ELEM_MV } from "./calc.js";
 
 // ======================================================================
 // ゲームタイトル定義
@@ -1216,9 +1216,10 @@ function calcInputs() {
   for (const x of c.skills) {
     if (!x.on || !SKILL_EFFECTS[x.name]) continue;
     on[x.name] = x.lv;
-    if (SKILL_EFFECTS[x.name].stack) stacks[x.name] = x.stack ?? 1;
+    const so = SKILL_EFFECTS[x.name].stackOpts;
+    if (so) stacks[x.name] = so.some(([v]) => v === x.stack) ? x.stack : so[0][0];
   }
-  const opts = { mv: c.mv || 100, hitType: c.hitType || "", stacks, skillMax };
+  const opts = { mv: c.mv || 100, hitType: c.hitType || "", stacks, skillMax, book: c.book || "red" };
   return { c, mon, part, on, opts };
 }
 const f1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
@@ -1248,6 +1249,7 @@ function calcChartHTML() {
   }).join("")}</div>
   <div class="legend"><span><i class="br"></i>物理</span>${calcInputs().c.weapon.element && ELEMENTS.includes(calcInputs().c.weapon.element) ? '<span><i class="be"></i>属性</span>' : ""}</div>`;
 }
+const so = (e, x) => (e.stackOpts.some(([v]) => v === x.stack) ? x.stack : e.stackOpts[0][0]);
 function calcSkillRowsHTML() {
   const { c, part, on, opts } = calcInputs();
   const r = calcHit(c.weapon, on, part, opts);
@@ -1260,7 +1262,7 @@ function calcSkillRowsHTML() {
     let note = "";
     if (kind === "cond") note = e.cond;
     else if (kind === "auto") note = x.on ? (r.active.includes(x.name) ? "自動: 発動中" : "自動: この部位では発動しない") : "自動";
-    else if (kind === "unsupported") note = "計算外（効果量が非公開）";
+    else if (kind === "unsupported") note = "計算外（数値が不明・資料で食い違う）";
     else if (kind === "other") note = "火力に関係しない";
     else if ((e?.element || e?.elements) && !r.active.includes(x.name) && x.on) note = "武器の属性と違うため無効";
     const live = x.on && r.active.includes(x.name);
@@ -1268,9 +1270,10 @@ function calcSkillRowsHTML() {
     return `<div class="csk ${live ? "live" : ""}" data-csk="${i}">
       <input type="checkbox" class="mini-switch" data-act="c-sk-on" ${x.on && canToggle ? "checked" : ""} ${canToggle ? "" : "disabled"} aria-label="${esc(x.name)}を有効にする">
       <span class="cn"><button type="button" class="sk-link" data-skill-info="${esc(x.name)}">${esc(x.name)}</button>${note ? `<small>${esc(note)}</small>` : ""}</span>
-      ${e?.stack ? `<select data-act="c-sk-stack" aria-label="${esc(x.name)}の回数">${[2, 1].map((n) => `<option value="${n}" ${(x.stack ?? 1) === n ? "selected" : ""}>${n}回</option>`).join("")}</select>`
-        : `<select data-act="c-sk-lv" aria-label="${esc(x.name)}のLv">${lvOptions(max, x.lv)}</select>`}
-      <button class="btn sm icon danger" data-act="c-sk-del" aria-label="${esc(x.name)}を外す">✕</button></div>`;
+      <select data-act="c-sk-lv" aria-label="${esc(x.name)}のLv">${lvOptions(max, x.lv)}</select>
+      <button class="btn sm icon danger" data-act="c-sk-del" aria-label="${esc(x.name)}を外す">✕</button>
+      ${e?.stackOpts ? `<select class="cst" data-act="c-sk-stack" aria-label="${esc(x.name)}の状態">${e.stackOpts.map(([v, l]) => `<option value="${v}" ${(so(e, x)) === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>` : ""}
+      ${e?.src ? `<small class="csrc">数値: ${esc(e.src)}</small>` : ""}</div>`;
   }).join("");
   return (rows || '<p class="muted" style="margin:0">スキルなし</p>') +
     (others ? `<button class="btn sm" data-act="c-other" style="margin-top:8px">${c.showOther ? "火力に関係しないスキルを隠す" : `火力に関係しないスキル ${others}件を表示`}</button>` : "");
@@ -1297,7 +1300,7 @@ function renderCalc() {
     ${calcSummaryHTML()}
     ${fsec("武器", `
       ${fld("登録武器", `<select data-act="c-weapon"><option value="">手入力</option>${st.weapons.map((x) => `<option value="${x.id}" ${c.weaponId === x.id ? "selected" : ""}>No.${x.no} ${esc(x.name)}${x.attack ? "" : "（性能未入力）"}</option>`).join("")}</select>`)}
-      <div data-calc-weapon style="margin-top:12px">${weaponStatFields(w, { typeAttr: 'data-act="c-wtype"' })}</div>`)}
+      <div data-calc-weapon style="margin-top:12px">${weaponStatFields(w, { typeAttr: 'data-act="c-wtype"', calc: true })}</div>`)}
     ${fsec("モンスター・部位", `
       ${fld("モンスター", `<select data-act="c-mon">${CALC.monsters.map((m) => `<option value="${m.id}" ${m.id === mon.id ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select>`)}
       <div class="hz-wrap"><table class="hz"><thead><tr><th>部位</th>${["cut", "blunt", "shot"].map((k) => `<th class="${k === hit ? "cur" : ""}">${HIT_LABEL[k]}</th>`).join("")}${ELEMENTS.map((k) => `<th class="${k === ele ? "cur" : ""}">${ELEMENT_LABEL[k]}</th>`).join("")}</tr></thead>
@@ -1305,7 +1308,8 @@ function renderCalc() {
     ${fsec("攻撃", `<div class="g2">
         ${fld("肉質", `<select data-act="c-hit">${["cut", "blunt", "shot"].map((k) => `<option value="${k}" ${k === hit ? "selected" : ""}>${HIT_LABEL[k]}${k === (WEAPON_HIT[w.type] || "cut") ? "（標準）" : ""}</option>`).join("")}</select>`)}
         ${fld("モーション値", `<input type="number" inputmode="numeric" min="1" data-act="c-mv" value="${c.mv || 100}">`)}</div>
-      ${fld("技", `<div class="row nowrap"><select data-act="c-move" class="grow" aria-label="技"><option value="">基準（モーション値100）</option>${moves.map((m) => `<option value="${m.id}" ${c.moveId === m.id ? "selected" : ""}>${esc(m.name)}（${m.mv}）</option>`).join("")}<option value="__new">＋技を登録…</option></select>
+      ${c.skills.some((x) => SKILL_EFFECTS[x.name]?.book) ? fld("疾替えの書", `<div class="seg" data-book>${[["red", "朱"], ["blue", "蒼"]].map(([k, l]) => `<button type="button" data-act="c-book" data-v="${k}" class="${(c.book || "red") === k ? "on" : ""}">${l}</button>`).join("")}</div>`) : ""}
+      ${fld("技", `<div class="row nowrap"><select data-act="c-move" class="grow" aria-label="技"><option value="">${isBowgunType(w.type) && w.ammo === "elem" ? `属性弾（モーション値${AMMO_ELEM_MV}）` : "基準（モーション値100）"}</option>${moves.map((m) => `<option value="${m.id}" ${c.moveId === m.id ? "selected" : ""}>${esc(m.name)}（${m.mv}）</option>`).join("")}<option value="__new">＋技を登録…</option></select>
         ${c.moveId ? '<button class="btn sm icon danger" data-act="c-move-del" aria-label="この技を削除">✕</button>' : ""}</div>`)}`)}
     ${fsec("スキル", `<div id="calc-skills">${calcSkillRowsHTML()}</div>
       <div class="g2" style="margin-top:12px"><button class="btn" data-act="c-sk-add">＋スキル追加</button><button class="btn" data-act="c-from-set">マイセットから</button></div>`)}
@@ -1847,15 +1851,25 @@ function weaponStatFields(w, opt = {}) {
       ${fld("攻撃力", `<input type="number" inputmode="numeric" min="0" data-ws="attack" value="${x.attack || ""}" placeholder="例: 200">`)}
       ${fld("会心率", `<select data-ws="affinity">${affOptions(x.affinity)}</select>`)}
     </div>
-    <div class="g2">
-      ${fld("属性", `<select data-ws="element">${ELEM_OPTS.map(([k, l]) => `<option value="${k}" ${(x.element || "") === k ? "selected" : ""}>${l}</option>`).join("")}</select>`)}
-      ${fld("属性値", `<input type="number" inputmode="numeric" min="0" data-ws="elementValue" value="${x.elementValue || ""}" placeholder="0" ${x.element ? "" : "disabled"}>`)}
-    </div>`;
+    ${isBowgunType(x.type) && opt.calc ? `<div class="g2">
+      ${fld("弾", `<select data-ws="ammo"><option value="" ${x.ammo !== "elem" ? "selected" : ""}>通常弾（属性なし）</option><option value="elem" ${x.ammo === "elem" ? "selected" : ""}>属性弾</option></select>`)}
+      ${fld("弾の属性", `<select data-ws="ammoElement" ${x.ammo === "elem" ? "" : "disabled"}>${ELEM_OPTS.filter(([k]) => ["fire", "water", "thunder", "ice", "dragon"].includes(k)).map(([k, l]) => `<option value="${k}" ${(x.ammoElement || "fire") === k ? "selected" : ""}>${l}</option>`).join("")}</select>`)}
+    </div>` : `<div class="g2">
+      ${fld("属性", `<select data-ws="element" ${isBowgunType(x.type) ? "disabled" : ""}>${ELEM_OPTS.map(([k, l]) => `<option value="${k}" ${(x.element || "") === k && !isBowgunType(x.type) ? "selected" : ""}>${l}</option>`).join("")}</select>`)}
+      ${fld("属性値", `<input type="number" inputmode="numeric" min="0" data-ws="elementValue" value="${x.elementValue || ""}" placeholder="0" ${x.element && !isBowgunType(x.type) ? "" : "disabled"}>`)}
+    </div>`}`;
 }
+const isBowgunType = (t) => t === "ライトボウガン" || t === "ヘビィボウガン";
 // 属性「なし」のときは属性値を入力不可に
 function bindWeaponStatFields(m, onChange) {
   m.addEventListener("change", (e) => {
     if (e.target.matches("[data-wtype]")) {
+      const el = m.querySelector('select[data-ws="element"]'), ev = m.querySelector('[data-ws="elementValue"]');
+      if (el && ev) {
+        const bg = isBowgunType(e.target.value);
+        el.disabled = bg;
+        if (bg) { el.value = ""; ev.value = ""; ev.disabled = true; } else ev.disabled = !el.value;
+      }
       const sh = m.querySelector('[data-ws="sharp"]');
       const ranged = isRangedType(e.target.value);
       if (sh && ranged !== sh.disabled) {
@@ -1874,12 +1888,14 @@ function bindWeaponStatFields(m, onChange) {
 }
 function readWeaponStats(m) {
   const v = (k) => m.querySelector(`[data-ws="${k}"]`);
-  const element = v("element").value;
+  const element = v("element") && !v("element").disabled ? v("element").value : "";
+  const ammo = v("ammo") ? { ammo: v("ammo").value, ammoElement: v("ammoElement").value } : {};
   return {
+    ...ammo,
     attack: Math.max(0, +v("attack").value || 0),
     affinity: +v("affinity").value || 0,
     element,
-    elementValue: element ? Math.max(0, +v("elementValue").value || 0) : 0,
+    elementValue: element && v("elementValue") ? Math.max(0, +v("elementValue").value || 0) : 0,
     sharp: v("sharp") && v("sharp").value ? v("sharp").value : "white",
   };
 }
@@ -2388,7 +2404,10 @@ function helpBody(key) {
         <li><b>モンスター・部位</b>: 表の行（または下のグラフの棒）を押すと、その部位で計算します。<span style="color:var(--ng);font-weight:800">赤字</span>は肉質45以上（弱点特効が発動）、<span style="color:#1d6fd6;font-weight:800">青字</span>は属性肉質20以上（弱点特効【属性】が発動）です。</li>
         <li><b>攻撃</b>: 基準はモーション値100の1ヒットです。<b>技を登録</b>で、武器種ごとに技の名前とモーション値を保存できます。肉質（斬・打・弾）は武器種から自動で選びます。</li>
         <li><b>スキルのオンオフ</b>: スイッチで効果を入れたり外したりできます。発動に条件があるスキル（挑戦者など）は、条件を下に表示し、初期はオフです。弱点特効などは部位の肉質から<b>自動</b>で判定します。緑色の名前は、いま効果が乗っているスキルです。</li>
-        <li><b>計算外</b>: 効果量がゲーム内に数値で書かれていないスキル（伏魔響命・業鎧【修羅】・奮闘・冰気錬成・血氣覚醒・狂竜症【蝕】など）は計算しません。</li>
+        <li><b>状態の選択</b>: 状態で効果が変わるスキルは、スキル名の下で状態を選びます（伏魔響命=キュリアの数、奮闘=赤ゲージの長さ、連撃=段階、狂竜症【蝕】=感染中／克服後、不屈=回数）。業鎧【修羅】・伏魔響命があるときは、攻撃の区画で<b>疾替えの書</b>（朱／蒼）を選びます。</li>
+        <li><b>数値の出典</b>: スキルの効果量はゲーム内のスキル詳細の数値です。ゲーム内に数値がないスキルは攻略サイトの検証値を使い、行に「数値: 攻略サイト」と表示します。</li>
+        <li><b>計算外</b>: 数値が見つからない、または資料によって食い違うスキル（血氣覚醒・チャージマスター・龍気変換・粉塵纏）は計算しません。伏魔響命の朱（属性）はLv3の値しか分からないため、Lv1・2の朱は計算しません。</li>
+        <li><b>ボウガンの弾</b>: <b>通常弾</b>は属性なしです（モーション値は技として登録します）。<b>属性弾</b>を選ぶとモーション値16になり、属性は「弾の属性値40 × 攻撃力/100 × 属性肉質」で計算します（攻略サイトの検証による）。貫通属性弾・速射は含みません。</li>
       </ul>
       <h3>計算式</h3>
       <ul>
@@ -2618,6 +2637,16 @@ function calcOnInput(t) {
 function calcOnChange(t) {
   const c = calcState();
   const act = t.dataset.act;
+  if (t.matches('select[data-ws="ammo"], select[data-ws="ammoElement"]')) {
+    // 弾は武器の性能ではないので、登録武器の選択は外さない
+    const keep = c.weaponId;
+    calcReadWeapon();
+    update(() => {
+      c.weaponId = keep;
+      if (t.dataset.ws === "ammo" && !c.moveId) c.mv = c.weapon.ammo === "elem" ? AMMO_ELEM_MV : 100;
+    });
+    renderCalc(); return true;
+  }
   if (t.matches("select[data-ws]")) { calcReadWeapon(); refreshCalc(); return true; }
   if (act === "c-weapon") {
     const w = S().weapons.find((x) => x.id === t.value);
@@ -2874,6 +2903,10 @@ view.addEventListener("click", (e) => {
       renderCalc();
       break;
     }
+    case "c-book":
+      update(() => { calcState().book = el.dataset.v; });
+      renderCalc();
+      break;
     case "c-from-set":
       calcFromSetDialog();
       break;

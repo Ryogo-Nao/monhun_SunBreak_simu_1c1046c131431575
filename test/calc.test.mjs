@@ -60,5 +60,40 @@ near(calcHit(W, { "鈍器使い": 1 }, head).attack, 200, "dull off");
 // モーション値
 near(calcHit(W, {}, head, { mv: 50 }).normal, 200 * 0.5 * 0.65 * 1.32, "mv");
 assert.equal(skillKind("挑戦者"), "cond");
-assert.equal(skillKind("伏魔響命"), "unsupported");
+assert.equal(skillKind("血氣覚醒"), "unsupported");
+assert.equal(skillKind("伏魔響命"), "cond");
 console.log("calc ok");
+
+// ---- 攻略サイトの値を使うスキル・属性弾 ----
+{
+  const { calcHit } = await import("../js/calc.js");
+  const near2 = (a, b, m) => { if (Math.abs(a - b) > 1e-6) throw new Error(`${m}: ${a} != ${b}`); };
+  const W = { type: "太刀", attack: 200, affinity: 0, element: "thunder", elementValue: 30, sharp: "white" };
+  const P = { cut: 65, blunt: 70, shot: 40, fire: 15, water: 0, thunder: 25, ice: 10, dragon: 10 };
+  // 業鎧【修羅】Lv3: 朱=攻撃+35、蒼=属性×1.2
+  near2(calcHit(W, { "業鎧【修羅】": 3 }, P, { book: "red" }).attack, 235, "gougai red");
+  near2(calcHit(W, { "業鎧【修羅】": 3 }, P, { book: "blue" }).elementValue, 36, "gougai blue");
+  // 伏魔響命Lv3: 蒼 キュリア3匹=攻撃+35、朱 キュリア2匹=属性+15、Lv1の朱は計算しない
+  near2(calcHit(W, { "伏魔響命": 3 }, P, { book: "blue", stacks: { "伏魔響命": 3 } }).attack, 235, "fukuma blue");
+  near2(calcHit(W, { "伏魔響命": 3 }, P, { book: "red", stacks: { "伏魔響命": 2 } }).elementValue, 45, "fukuma red");
+  near2(calcHit(W, { "伏魔響命": 1 }, P, { book: "red", stacks: { "伏魔響命": 3 } }).elementValue, 30, "fukuma red lv1");
+  // 奮闘Lv3: 60%以上=会心+20・属性×1.2
+  let r = calcHit(W, { "奮闘": 3 }, P, { stacks: { "奮闘": 2 } });
+  near2(r.affinity, 20, "funtou aff"); near2(r.elementValue, 36, "funtou elem");
+  // 連撃Lv3 5回以上: 太刀 攻撃+15/属性+15、双剣 攻撃+15/属性+12
+  near2(calcHit(W, { "連撃": 3 }, P, { stacks: { "連撃": 2 } }).attack, 215, "rengeki tachi");
+  near2(calcHit({ ...W, type: "双剣" }, { "連撃": 3 }, P, { stacks: { "連撃": 2 } }).elementValue, 42, "rengeki db");
+  // 冰気錬成Lv3: ×1.3
+  near2(calcHit(W, { "冰気錬成": 3 }, P).attack, 260, "hyouki");
+  // 狂竜症【蝕】Lv3: 感染中=攻撃+20・属性+10、克服後=会心+25
+  near2(calcHit(W, { "狂竜症【蝕】": 3 }, P, { stacks: { "狂竜症【蝕】": 1 } }).attack, 220, "kyouryu infect");
+  near2(calcHit(W, { "狂竜症【蝕】": 3 }, P, { stacks: { "狂竜症【蝕】": 2 } }).affinity, 25, "kyouryu overcome");
+  // ボウガン属性弾: 属性 = 40 × 攻撃力/100 × 属性肉質。武器の属性は使わない
+  const LB = { type: "ライトボウガン", attack: 300, affinity: 0, element: "", elementValue: 0, ammo: "elem", ammoElement: "fire" };
+  r = calcHit(LB, {}, P, { mv: 16 });
+  near2(r.parts.normal.raw, 300 * 0.16 * 0.4, "ammo raw");
+  near2(r.parts.normal.ele, 40 * 3 * 0.15, "ammo elem");
+  near2(calcHit(LB, { "火属性攻撃強化": 5 }, P, { mv: 16 }).parts.normal.ele, (40 * 1.2 + 4) * 3 * 0.15, "ammo elem boost");
+  near2(calcHit({ ...LB, ammo: "" }, {}, P, { mv: 100 }).parts.normal.ele, 0, "normal ammo no elem");
+  console.log("calc extra ok");
+}

@@ -18,6 +18,8 @@ export const HIT_LABEL = { cut: "斬", blunt: "打", shot: "弾" };
 export const WEAK_RAW = 45;   // 弱点特効の発動条件（物理肉質）
 export const WEAK_ELE = 20;   // 弱点特効【属性】の発動条件（属性肉質）
 const BASE_CRIT = 1.25, NEG_CRIT = 0.75;
+export const AMMO_ELEM = 40;   // 属性弾（単発）の属性値
+export const AMMO_ELEM_MV = 16; // 属性弾（単発）の物理モーション値
 
 // 武器種 → 肉質の種類
 export const WEAPON_HIT = {
@@ -53,20 +55,39 @@ export const SKILL_EFFECTS = {
   "逆襲": { cond: "ふきとばされた後", lv: L([10, 15, 25], (v) => ({ atk: v })) },
   "巧撃": { cond: "回避が決まった後", lv: L([10, 15, 30], (v) => ({ atk: v })) },
   "火事場力": { cond: "体力35%以下", lv: L([1, 1.05, 1.05, 1.1, 1.3], (v) => ({ atkMul: v })) },
-  "不屈": { cond: "力尽きた回数", stack: 2, lv: [{ atkMulPerStack: 1.1 }] },
+  "不屈": { cond: "力尽きた回数", stackOpts: [[2, "2回"], [1, "1回"]], fx: (lv, n) => ({ atkMul: Math.pow(1.1, n) }) },
   "力の解放": { cond: "発動中", lv: L([10, 20, 30, 40, 50], (v) => ({ aff: v })) },
   "渾身": { cond: "スタミナ満タンを維持", lv: L([10, 20, 30], (v) => ({ aff: v })) },
-  "連撃": { cond: "連続ヒット（初期段階）", lv: [{ atk: 5, elem: 5 }, { atk: 5, elem: 5 }, { atk: 5, elem: 5 }] },
+  "連撃": { cond: "連続ヒット", stackOpts: [[2, "5回以上"], [1, "初期段階"]], src: "5回以上は攻略サイト",
+    fx: (lv, st, ctx) => {
+      if (st < 2) return { atk: 5, elem: 5 };
+      const t = ctx.weaponType;
+      const tbl = t === "双剣" ? [[10, 6], [12, 8], [15, 12]] : t === "弓" ? [[8, 6], [9, 8], [10, 10]]
+        : (t === "ライトボウガン" || t === "ヘビィボウガン") ? [[8, 6], [9, 7], [10, 8]] : [[10, 8], [12, 10], [15, 15]];
+      const [a, e] = tbl[lv - 1];
+      return { atk: a, elem: e };
+    } },
   "闇討ち": { cond: "背後から攻撃", lv: L([1.05, 1.1, 1.2], (v) => ({ dmg: v })) },
   "蓄積時攻撃強化": { cond: "状態異常が蓄積した攻撃", lv: L([1.1, 1.15, 1.2], (v) => ({ dmg: v })) },
   "災禍転福": { cond: "状態異常を解除した後", lv: [{ atk: 12, elem: 2 }, { atk: 15, elem: 3 }, { atk: 18, elem: 4 }] },
   "龍気活性": { cond: "体力が一定以下", lv: L([1, 1, 1, 1.05, 1.1], (v) => ({ atkMul: v })) },
+  // ---- 以下はゲーム内に数値がなく、攻略サイトの検証値を使うスキル（src: 出典の目安） ----
+  // stackOpts: 状態の選択肢（[値, 表示]）。fx(Lv, 状態, ctx) で効果を返す
+  "業鎧【修羅】": { cond: "疾替えの書で効果が変わる", src: "攻略サイト", book: true,
+    fx: (lv, st, ctx) => (ctx.book === "blue" ? { elemMul: [1.05, 1.1, 1.2][lv - 1] } : { atk: [15, 25, 35][lv - 1] }) },
+  "伏魔響命": { cond: "キュリアの数", src: "攻略サイト", book: true, stackOpts: [[3, "キュリア3匹"], [2, "キュリア2匹"], [1, "キュリア1匹"]],
+    fx: (lv, n, ctx) => (ctx.book === "blue" ? { atk: [15, 20, 25][lv - 1] + (n - 1) * 5 } : lv >= 3 ? { elem: [10, 15, 20][n - 1] } : null) },
+  "奮闘": { cond: "赤ゲージの長さ", src: "攻略サイト", stackOpts: [[2, "赤ゲージ60%以上"], [1, "赤ゲージ60%未満"]],
+    fx: (lv, st) => (st >= 2 ? { aff: [10, 15, 20][lv - 1], elemMul: [1.1, 1.15, 1.2][lv - 1] } : { aff: [5, 10, 10][lv - 1], elemMul: [1.05, 1.1, 1.15][lv - 1] }) },
+  "冰気錬成": { cond: "冰気ゲージ満タン", src: "攻略サイト", lv: L([1.05, 1.2, 1.3], (v) => ({ atkMul: v })) },
+  "狂竜症【蝕】": { cond: "感染中／克服後", src: "攻略サイト", stackOpts: [[1, "感染中"], [2, "克服後"]],
+    fx: (lv, st) => (st >= 2 ? { aff: [20, 25, 25][lv - 1] } : { atk: [10, 15, 20][lv - 1], elem: [5, 7, 10][lv - 1] }) },
   "鋼殻の恩恵": { elements: ["water", "ice"], lv: L([1.05, 1.1, 1.1, 1.1], (v) => ({ elemMul: v })) },
   "炎鱗の恩恵": { elements: ["fire"], lv: L([1.05, 1.1, 1.1, 1.1], (v) => ({ elemMul: v })) },
   "風雷合一": { elements: ["thunder", "dragon"], lv: L([1.05, 1.1, 1.15, 1.15, 1.15], (v) => ({ elemMul: v })) },
 };
 // 効果量がゲーム内に数値で書かれていない火力スキル（計算しない）
-export const SKILL_UNSUPPORTED = ["伏魔響命", "業鎧【修羅】", "奮闘", "冰気錬成", "血氣覚醒", "狂竜症【蝕】", "チャージマスター", "龍気変換", "粉塵纏"];
+export const SKILL_UNSUPPORTED = ["血氣覚醒", "チャージマスター", "龍気変換", "粉塵纏"];
 
 export function skillKind(name) {
   const e = SKILL_EFFECTS[name];
@@ -93,12 +114,16 @@ export function calcHit(weapon, skills, part, opts = {}) {
   const mv = opts.mv ?? 100;
   const hitType = opts.hitType || WEAPON_HIT[weapon.type] || "cut";
   const ranged = hitType === "shot" && isRanged(weapon.type);
+  // ボウガンの属性弾: 物理は弾のモーション値、属性は 弾の属性値(40) × 攻撃力/100（攻略サイトの検証による）
+  const bowgun = weapon.type === "ライトボウガン" || weapon.type === "ヘビィボウガン";
+  const elemAmmo = bowgun && weapon.ammo === "elem" && ELEMENTS.includes(weapon.ammoElement);
   const sharp = ranged ? null : weapon.sharp || "white";
   const lv = effectiveLevels(skills, opts.skillMax);
   const hz = part ? part[hitType] ?? 0 : 100;
-  const ele = ELEMENTS.includes(weapon.element) ? weapon.element : null;
+  const ele = elemAmmo ? weapon.ammoElement : bowgun ? null : ELEMENTS.includes(weapon.element) ? weapon.element : null;
   const ehz = part && ele ? part[ele] ?? 0 : 0;
-  const ctx = { weak: hz >= WEAK_RAW, weakEle: !!ele && ehz >= WEAK_ELE, dull: !!sharp && SHARP.indexOf(sharp) <= SHARP.indexOf("yellow") };
+  const ctx = { weak: hz >= WEAK_RAW, weakEle: !!ele && ehz >= WEAK_ELE, dull: !!sharp && SHARP.indexOf(sharp) <= SHARP.indexOf("yellow"),
+    weaponType: weapon.type, book: opts.book === "blue" ? "blue" : "red" };
 
   let atkMul = 1, atkAdd = 0, aff = weapon.affinity || 0, crit = BASE_CRIT;
   let elemMul = 1, elemAdd = 0, elemCrit = 1, elemDmg = 1, dmg = 1;
@@ -115,13 +140,12 @@ export function calcHit(weapon, skills, part, opts = {}) {
     }
     if (e.element && e.element !== ele) continue;
     if (e.elements && !e.elements.includes(ele)) continue;
-    const f = e.lv[Math.min(level, e.lv.length) - 1];
+    let f;
+    if (e.fx) {
+      const st = (opts.stacks || {})[name] ?? (e.stackOpts ? e.stackOpts[0][0] : 1);
+      f = e.fx(Math.min(level, 3), st, ctx);
+    } else f = e.lv[Math.min(level, e.lv.length) - 1];
     if (!f) continue;
-    if (f.atkMulPerStack) {
-      const n = Math.max(0, Math.min(e.stack || 1, (opts.stacks || {})[name] ?? 1));
-      if (!n) continue;
-      atkMul *= Math.pow(f.atkMulPerStack, n);
-    }
     if (f.atk) atkAdd += f.atk;
     if (f.atkMul) atkMul *= f.atkMul;
     if (f.aff) aff += f.aff;
@@ -134,13 +158,15 @@ export function calcHit(weapon, skills, part, opts = {}) {
     active.push(name);
   }
   const attack = (weapon.attack || 0) * atkMul + atkAdd;
-  const elementValue = ele ? (weapon.elementValue || 0) * elemMul + elemAdd : 0;
+  const baseElem = elemAmmo ? AMMO_ELEM : weapon.elementValue || 0;
+  const elementValue = ele ? baseElem * elemMul + elemAdd : 0;
   const affinity = Math.max(-100, Math.min(100, aff));
   const p = Math.abs(affinity) / 100;
   const cm = affinity >= 0 ? crit : NEG_CRIT;            // 会心（またはマイナス会心）時の物理倍率
   const ecm = affinity >= 0 ? elemCrit : 1;               // 属性会心は正の会心時のみ
   const rawBase = attack * mv / 100 * hz / 100 * (sharp ? SHARP_RAW[sharp] : 1) * dmg;
-  const eleBase = ele ? elementValue * ehz / 100 * (sharp ? SHARP_ELE[sharp] : 1) * elemDmg * dmg : 0;
+  const ammoScale = elemAmmo ? attack / 100 : 1; // 属性弾の属性は攻撃力に比例
+  const eleBase = ele ? elementValue * ammoScale * ehz / 100 * (sharp ? SHARP_ELE[sharp] : 1) * elemDmg * dmg : 0;
   const normal = { raw: rawBase, ele: eleBase };
   const critHit = { raw: rawBase * cm, ele: eleBase * ecm };
   const expected = { raw: rawBase * (1 - p) + rawBase * cm * p, ele: eleBase * (1 - p) + eleBase * ecm * p };
