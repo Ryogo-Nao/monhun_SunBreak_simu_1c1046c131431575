@@ -406,3 +406,15 @@ button.chip.sk::after { inset: -6px -2px; }
 .csk.live .cn .sk-link { color: var(--ok); font-weight: 700; }
 .csk select { width: 100%; min-width: 0; }
 .csk select { padding-left: 8px; padding-right: 22px; }
+
+/* ===== 横並びの入力欄を揃える ===== */
+/* 段（グリッド）の中の項目は上下の余白を持たない（.field の先頭だけ余白0、だと右の列が下にずれる） */
+.g2 > .field, .g3 > .field, .g5 > .field { margin: 0; }
+.g2, .g3 { align-items: end; }
+/* 段と段・段と項目の間隔を統一 */
+.field + .g2, .g2 + .field, .g2 + .g2, .g3 + .field, .field + .g3 { margin-top: 12px; }
+/* 同じ行の入力欄・ボタンは高さ44pxに統一 */
+.cond select { min-height: 44px; }
+.field .row.nowrap { gap: 8px; }
+.field .row.nowrap > .btn.icon { width: 44px; min-height: 44px; flex: none; }
+select[disabled], input[disabled] { opacity: .5; }

@@ -1297,8 +1297,7 @@ function renderCalc() {
     ${calcSummaryHTML()}
     ${fsec("武器", `
       ${fld("登録武器", `<select data-act="c-weapon"><option value="">手入力</option>${st.weapons.map((x) => `<option value="${x.id}" ${c.weaponId === x.id ? "selected" : ""}>No.${x.no} ${esc(x.name)}${x.attack ? "" : "（性能未入力）"}</option>`).join("")}</select>`)}
-      ${fld("武器種", `<select data-act="c-wtype">${SB_WEAPON_TYPES.map((t) => `<option ${t === w.type ? "selected" : ""}>${t}</option>`).join("")}</select>`)}
-      <div data-calc-weapon>${weaponStatFields(w, { noSharp: ranged })}</div>`)}
+      <div data-calc-weapon style="margin-top:12px">${weaponStatFields(w, { typeAttr: 'data-act="c-wtype"' })}</div>`)}
     ${fsec("モンスター・部位", `
       ${fld("モンスター", `<select data-act="c-mon">${CALC.monsters.map((m) => `<option value="${m.id}" ${m.id === mon.id ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select>`)}
       <div class="hz-wrap"><table class="hz"><thead><tr><th>部位</th>${["cut", "blunt", "shot"].map((k) => `<th class="${k === hit ? "cur" : ""}">${HIT_LABEL[k]}</th>`).join("")}${ELEMENTS.map((k) => `<th class="${k === ele ? "cur" : ""}">${ELEMENT_LABEL[k]}</th>`).join("")}</tr></thead>
@@ -1306,9 +1305,10 @@ function renderCalc() {
     ${fsec("攻撃", `<div class="g2">
         ${fld("肉質", `<select data-act="c-hit">${["cut", "blunt", "shot"].map((k) => `<option value="${k}" ${k === hit ? "selected" : ""}>${HIT_LABEL[k]}${k === (WEAPON_HIT[w.type] || "cut") ? "（標準）" : ""}</option>`).join("")}</select>`)}
         ${fld("モーション値", `<input type="number" inputmode="numeric" min="1" data-act="c-mv" value="${c.mv || 100}">`)}</div>
-      ${fld("技", `<div class="row nowrap"><select data-act="c-move" class="grow"><option value="">基準（モーション値100）</option>${moves.map((m) => `<option value="${m.id}" ${c.moveId === m.id ? "selected" : ""}>${esc(m.name)}（${m.mv}）</option>`).join("")}<option value="__new">＋技を登録…</option></select>
+      ${fld("技", `<div class="row nowrap"><select data-act="c-move" class="grow" aria-label="技"><option value="">基準（モーション値100）</option>${moves.map((m) => `<option value="${m.id}" ${c.moveId === m.id ? "selected" : ""}>${esc(m.name)}（${m.mv}）</option>`).join("")}<option value="__new">＋技を登録…</option></select>
         ${c.moveId ? '<button class="btn sm icon danger" data-act="c-move-del" aria-label="この技を削除">✕</button>' : ""}</div>`)}`)}
-    ${fsec("スキル", `<div id="calc-skills">${calcSkillRowsHTML()}</div><button class="btn sm" data-act="c-sk-add" style="margin-top:8px">＋スキル追加</button>`)}
+    ${fsec("スキル", `<div id="calc-skills">${calcSkillRowsHTML()}</div>
+      <div class="g2" style="margin-top:12px"><button class="btn" data-act="c-sk-add">＋スキル追加</button><button class="btn" data-act="c-from-set">マイセットから</button></div>`)}
     ${fsec("部位ごとの期待値", calcChartHTML())}`;
   bindWeaponStatFields(view.querySelector("[data-calc-weapon]"));
 }
@@ -1333,6 +1333,39 @@ function calcReadWeapon() {
   const sel = view.querySelector('[data-act="c-weapon"]');
   if (sel) sel.value = "";
   save();
+}
+// 火力画面: マイセットを選んで、そのスキルと武器を読み込む
+function calcFromSetDialog() {
+  let q = "";
+  openModal({
+    title: "マイセットから読み込み",
+    body: `<input type="search" data-q placeholder="メモ・装備名・スキル名" aria-label="絞り込み" style="width:100%">
+      <div class="list" data-list style="margin-top:10px"></div>`,
+    onMount(m, close) {
+      const list = m.querySelector("[data-list]");
+      const render = () => {
+        let arr = S().mysets.slice().sort((a, b) => b.savedAt - a.savedAt);
+        if (q) arr = arr.filter((x) => matchAny([x.memo, ...(x.pieces || []).flatMap((p) => [p.name, p.note]), ...Object.keys(x.skills || {})], q));
+        list.innerHTML = arr.map((x) => {
+          const wp = (x.pieces || []).find((p) => p.part === "weapon");
+          return `<div class="item" data-msid="${x.id}">
+            <div class="ttl"><span class="grow">${esc(x.memo || "マイセット")}</span><span class="muted small">${new Date(x.savedAt).toLocaleDateString("ja-JP")}</span></div>
+            <div class="meta">${wp ? `${esc(wp.name)}${wp.no ? " No." + wp.no : ""}` : ""}・防御${x.def}</div>
+            <div class="pskills" style="margin-top:2px">${skillText(Object.fromEntries(Object.entries(x.skills || {}).filter(([k]) => skillKind(k) !== "other")))}</div>
+            <div class="acts"><button class="btn sm primary" data-pick-set>読み込む</button></div></div>`;
+        }).join("") || `<p class="muted">${S().mysets.length ? "該当なし" : "未保存"}</p>`;
+      };
+      render();
+      m.querySelector("[data-q]").addEventListener("input", (e) => { q = e.target.value; render(); });
+      list.addEventListener("click", (e) => {
+        if (!e.target.closest("[data-pick-set]")) return;
+        const x = S().mysets.find((y) => y.id === e.target.closest("[data-msid]").dataset.msid);
+        if (!x) return;
+        close();
+        openCalcWith(x.skills, (x.pieces || []).find((p) => p.part === "weapon")?.key);
+      });
+    },
+  });
 }
 function moveForm() {
   const c = calcState();
@@ -1802,21 +1835,34 @@ function affOptions(cur) {
   for (let v = 100; v >= -100; v--) h += `<option value="${v}" ${v === (cur || 0) ? "selected" : ""}>${v > 0 ? "+" : ""}${v}%</option>`;
   return h;
 }
+// opt.typeAttr: 武器種プルダウンの属性（登録画面は data-type、火力画面は data-act="c-wtype"）
 function weaponStatFields(w, opt = {}) {
   const x = w || {};
+  const ranged = isRangedType(x.type);
   return `<div class="g2">
+      ${fld("武器種", `<select ${opt.typeAttr || "data-type"} data-wtype>${SB_WEAPON_TYPES.map((t) => `<option ${t === x.type ? "selected" : ""}>${t}</option>`).join("")}</select>`)}
+      ${fld("斬れ味", `<select data-ws="sharp" ${ranged ? "disabled" : ""}>${ranged ? '<option value="">なし</option>' : SHARP_OPTS.map(([k, l]) => `<option value="${k}" ${(x.sharp || "white") === k ? "selected" : ""}>${l}</option>`).join("")}</select>`)}
+    </div>
+    <div class="g2">
       ${fld("攻撃力", `<input type="number" inputmode="numeric" min="0" data-ws="attack" value="${x.attack || ""}" placeholder="例: 200">`)}
       ${fld("会心率", `<select data-ws="affinity">${affOptions(x.affinity)}</select>`)}
     </div>
     <div class="g2">
       ${fld("属性", `<select data-ws="element">${ELEM_OPTS.map(([k, l]) => `<option value="${k}" ${(x.element || "") === k ? "selected" : ""}>${l}</option>`).join("")}</select>`)}
       ${fld("属性値", `<input type="number" inputmode="numeric" min="0" data-ws="elementValue" value="${x.elementValue || ""}" placeholder="0" ${x.element ? "" : "disabled"}>`)}
-    </div>
-    ${opt.noSharp ? "" : `<div class="g2">${fld("斬れ味（使う色）", `<select data-ws="sharp">${SHARP_OPTS.map(([k, l]) => `<option value="${k}" ${(x.sharp || "white") === k ? "selected" : ""}>${l}</option>`).join("")}</select>`)}<span></span></div>`}`;
+    </div>`;
 }
 // 属性「なし」のときは属性値を入力不可に
 function bindWeaponStatFields(m, onChange) {
   m.addEventListener("change", (e) => {
+    if (e.target.matches("[data-wtype]")) {
+      const sh = m.querySelector('[data-ws="sharp"]');
+      const ranged = isRangedType(e.target.value);
+      if (sh && ranged !== sh.disabled) {
+        sh.disabled = ranged;
+        sh.innerHTML = ranged ? '<option value="">なし</option>' : SHARP_OPTS.map(([k, l]) => `<option value="${k}" ${k === "white" ? "selected" : ""}>${l}</option>`).join("");
+      }
+    }
     if (e.target.matches('[data-ws="element"]')) {
       const ev = m.querySelector('[data-ws="elementValue"]');
       ev.disabled = !e.target.value;
@@ -1834,7 +1880,7 @@ function readWeaponStats(m) {
     affinity: +v("affinity").value || 0,
     element,
     elementValue: element ? Math.max(0, +v("elementValue").value || 0) : 0,
-    sharp: v("sharp") ? v("sharp").value : "white",
+    sharp: v("sharp") && v("sharp").value ? v("sharp").value : "white",
   };
 }
 function weaponStatText(w) {
@@ -1850,9 +1896,8 @@ function weaponForm(w) {
   const cur = w ? JSON.parse(JSON.stringify(w)) : { id: uid(), name: "", type: SB_WEAPON_TYPES[0], slots: [], note: "", enabled: true, createdAt: Date.now() };
   openModal({
     title: w ? "武器を編集" : "武器を登録",
-    body: fsec("武器", fld("名前", `<input type="text" data-name value="${esc(cur.name)}" placeholder="例: 天上天下天地無双刀">`) +
-        fld("武器種", `<select data-type>${SB_WEAPON_TYPES.map((t) => `<option ${t === cur.type ? "selected" : ""}>${t}</option>`).join("")}</select>`)) +
-      fsec("性能（火力計算用）", weaponStatFields(cur)) +
+    body: fsec("武器", fld("名前", `<input type="text" data-name value="${esc(cur.name)}" placeholder="例: 天上天下天地無双刀">`)) +
+      fsec("種類・性能", weaponStatFields(cur)) +
       fsec("スロット", slotSelects(cur.slots, "slot")) +
       fsec("", fld("メモ", `<input type="text" data-note value="${esc(cur.note || "")}">`)),
     foot: '<button class="btn" data-close>キャンセル</button><button class="btn primary" data-save>保存</button>',
@@ -2338,7 +2383,7 @@ function helpBody(key) {
       <p>武器・モンスターの部位・スキルから、1回の攻撃の<b>期待値</b>（会心率を考慮した平均）・<b>最大</b>（会心時）・<b>会心率</b>を計算します。作ったスキル構成の火力の確認や比較に使います。数値は<b>目安</b>です。</p>
       <h3>使い方</h3>
       <ul>
-        <li><b>スキルの読み込み</b>: 検索結果やマイセットの<b>火力</b>で、そのスキルと登録武器を読み込みます。<b>＋スキル追加</b>で手で足すこともできます。</li>
+        <li><b>スキルの読み込み</b>: 検索結果やマイセットの<b>火力</b>、または火力画面の<b>マイセットから</b>で、そのスキルと登録武器を読み込みます。<b>＋スキル追加</b>で手で足すこともできます。</li>
         <li><b>武器</b>: 登録武器を選ぶと、登録した性能（攻撃力・会心率・属性・斬れ味）が入ります。その場で数値を変えて試すこともできます（「手入力」になり、登録内容は変わりません）。性能は<b>装備 &gt; 武器</b>で、ゲーム画面の表示値（百竜スキル・傀異錬成込み）を登録します。</li>
         <li><b>モンスター・部位</b>: 表の行（または下のグラフの棒）を押すと、その部位で計算します。<span style="color:var(--ng);font-weight:800">赤字</span>は肉質45以上（弱点特効が発動）、<span style="color:#1d6fd6;font-weight:800">青字</span>は属性肉質20以上（弱点特効【属性】が発動）です。</li>
         <li><b>攻撃</b>: 基準はモーション値100の1ヒットです。<b>技を登録</b>で、武器種ごとに技の名前とモーション値を保存できます。肉質（斬・打・弾）は武器種から自動で選びます。</li>
@@ -2829,6 +2874,9 @@ view.addEventListener("click", (e) => {
       renderCalc();
       break;
     }
+    case "c-from-set":
+      calcFromSetDialog();
+      break;
     case "c-other":
       update(() => { calcState().showOther = !calcState().showOther; });
       renderCalc();
@@ -2972,6 +3020,12 @@ document.addEventListener("focusin", (e) => {
     syncViewport();
     t.scrollIntoView({ block: "nearest" });
   }, 350);
+});
+
+// 開いている間に URL の #画面名 が変わったら（リンクなど）、その画面へ
+window.addEventListener("hashchange", () => {
+  const h = location.hash.slice(1);
+  if (M && TABS.includes(h) && h !== tab) setTab(h);
 });
 
 async function init() {
