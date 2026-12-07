@@ -44,6 +44,7 @@ let resultShown = 30;
 // ユーティリティ
 // ======================================================================
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ICON_CHEVRON = '<svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>';
 const ICON_STAR = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3.5 2.6 5.3 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.3-4.1 5.9-.8z"/></svg>';
 function toast(msg) {
   const t = document.getElementById("toast");
@@ -793,29 +794,29 @@ function pasteShareDialog() {
 // ======================================================================
 // 画面: 検索
 // ======================================================================
+let condEdit = false; // スキル条件の「並べ替え」中（↑↓✕を出す）
+// スキル条件の行に出す短いLv表記（例: Lv7 / 力自慢Ⅱ）。プルダウンの幅を抑えるため
+const condLvLabel = (name, v) => (SKILL[name]?.thresholds ? SKILL[name].names[v - 1] : "Lv" + v);
 function renderSearch() {
   const st = S();
   const o = st.simOpts;
   const conds = st.conds;
+  if (!conds.length) condEdit = false;
   const condHTML = conds.length ? conds.map((c, i) => {
     const sk = SKILL[c.skill];
     const max = sk ? sk.max : 7;
+    const ctl = condEdit
+      ? `<button class="btn icon" data-act="cond-up" ${i === 0 ? "disabled" : ""} aria-label="${esc(c.skill)}の優先度を上げる">↑</button>
+        <button class="btn icon" data-act="cond-down" ${i === conds.length - 1 ? "disabled" : ""} aria-label="${esc(c.skill)}の優先度を下げる">↓</button>
+        <button class="btn icon danger" data-act="cond-del" aria-label="${esc(c.skill)}を削除">✕</button>`
+      : `<select class="lv-sel" data-act="cond-lv" aria-label="${esc(c.skill)}のLv">${lvOptions(max, c.level, (v) => condLvLabel(c.skill, v))}</select>
+        <button type="button" class="req-chip ${c.required ? "on" : ""}" data-act="cond-req" aria-pressed="${c.required ? "true" : "false"}" aria-label="${esc(c.skill)}: ${c.required ? "必須" : "希望"}（押すと切り替え）">${c.required ? "必須" : "希望"}</button>`;
     return `<div class="cond ${c.required ? "req" : ""}" data-i="${i}">
       <span class="pri" title="優先度">${i + 1}</span>
       <button type="button" class="nm sk-link" data-skill-info="${esc(c.skill)}">${esc(c.skill)}</button>
-      <span class="ctl">
-        <button class="btn sm icon" data-act="cond-up" ${i === 0 ? "disabled" : ""} aria-label="優先度を上げる">↑</button>
-        <button class="btn sm icon" data-act="cond-down" ${i === conds.length - 1 ? "disabled" : ""} aria-label="優先度を下げる">↓</button>
-        <button class="btn sm icon danger" data-act="cond-del" aria-label="削除">✕</button>
-      </span>
-      <span class="ctl2">
-        <select data-act="cond-lv" aria-label="${esc(c.skill)}のLv">${lvOptions(max, c.level, (v) => lvLabel(c.skill, v))}</select>
-        <label class="inline"><input type="checkbox" class="mini-switch" data-act="cond-req" ${c.required ? "checked" : ""}> 必須</label>
-      </span></div>`;
-  }).join("") : '<p class="muted">スキル未選択</p>';
-
-  const w = isW();
-  const augCount = w ? st.artians.filter((a) => a.enabled !== false).length : st.qurious.filter((q) => q.enabled !== false).length;
+      <span class="ctl">${ctl}</span></div>`;
+  }).join("") : '<p class="muted" style="margin:0">スキル未選択</p>';
+  const nReq = conds.filter((c) => c.required).length;
 
   const act = activeSaved();
   const nSaved = st.savedConds.length;
@@ -829,22 +830,16 @@ function renderSearch() {
   </div>
   <div class="grid2">
   <div>
-    <h2><span class="grow">スキル条件</span>
-      <button class="btn sm" data-act="cond-clear" ${conds.length ? "" : "disabled"}>クリア</button>
-      <button class="btn sm primary" data-act="cond-add">＋スキル追加</button></h2>
-    <div class="card">${condHTML}</div>
+    <h2><span class="grow">スキル${conds.length ? ` <span class="muted h-sub">必須${nReq}・希望${conds.length - nReq}</span>` : ""}</span>
+      ${condEdit ? '<button class="btn sm danger" data-act="cond-clear">すべて削除</button>' : ""}
+      <button class="btn sm" data-act="cond-edit" ${conds.length ? "" : "disabled"} aria-pressed="${condEdit ? "true" : "false"}">${condEdit ? "完了" : "並べ替え"}</button>
+      ${condEdit ? "" : '<button class="btn sm primary" data-act="cond-add">＋追加</button>'}</h2>
+    <div class="card conds">${condHTML}</div>
   </div>
   <div>
-    ${w ? wildsWeaponSection() : sbWeaponSection()}
+    ${isW() ? wildsWeaponSection() : sbWeaponSection()}
     <h2>検索対象</h2>
-    <div class="card">
-      <label class="switch"><span class="txt">未所持の装備も使う</span><input type="checkbox" data-opt="includeUnowned" ${o.includeUnowned ? "checked" : ""}></label>
-      <label class="switch"><span class="txt">${w ? "アーティアを使う" : "傀異錬成防具を使う"} <span class="muted small">${augCount}件</span></span><input type="checkbox" data-opt="includeQurious" ${o.includeQurious ? "checked" : ""}></label>
-      <label class="switch"><span class="txt">装飾品の所持数を反映</span><input type="checkbox" data-opt="useDecoCount" ${o.useDecoCount ? "checked" : ""}></label>
-      <label class="switch"><span class="txt">下位互換を除外（高速）</span><input type="checkbox" data-opt="pruneDominated" ${o.pruneDominated ? "checked" : ""}></label>
-      <label class="switch"><span class="txt">希望スキル全達成のみ</span><input type="checkbox" data-opt="onlyFullSoft" ${o.onlyFullSoft ? "checked" : ""}></label>
-      ${fld("最大件数", `<select data-act="limit">${[100000, 20000, 5000, 1000, 500, 100].map((v) => `<option value="${v}" ${o.limit === v ? "selected" : ""}>${v.toLocaleString()}件</option>`).join("")}</select>`)}
-    </div>
+    <button type="button" class="card sum-btn" data-act="opts"><span class="grow">${esc(optsSummary())}</span>${ICON_CHEVRON}</button>
   </div>
   </div>
   <div class="runbar">
@@ -853,6 +848,50 @@ function renderSearch() {
   </div>
   <div class="progress" id="progress"></div>`;
   view.insertAdjacentHTML("afterbegin", searchSegHTML());
+}
+// 検索対象の要約（1行）。押すとシートで切り替える
+function optsSummary() {
+  const st = S();
+  const o = st.simOpts;
+  const w = isW();
+  const augCount = w ? st.artians.filter((a) => a.enabled !== false).length : st.qurious.filter((q) => q.enabled !== false).length;
+  const aug = w ? "アーティア" : "傀異";
+  return [
+    o.includeUnowned ? "未所持も使う" : "所持のみ",
+    o.includeQurious ? `${aug} ${augCount}件` : `${aug}なし`,
+    o.useDecoCount ? "珠の所持数" : "",
+    o.pruneDominated ? "" : "下位互換も",
+    o.onlyFullSoft ? "希望全達成のみ" : "",
+    `${o.limit.toLocaleString()}件まで`,
+  ].filter(Boolean).join("・");
+}
+function openOptsSheet() {
+  const body = () => {
+    const st = S();
+    const o = st.simOpts;
+    const w = isW();
+    const augCount = w ? st.artians.filter((a) => a.enabled !== false).length : st.qurious.filter((q) => q.enabled !== false).length;
+    return `<div class="card">
+      <label class="switch"><span class="txt">未所持の装備も使う</span><input type="checkbox" data-opt="includeUnowned" ${o.includeUnowned ? "checked" : ""}></label>
+      <label class="switch"><span class="txt">${w ? "アーティアを使う" : "傀異錬成防具を使う"} <span class="muted small">${augCount}件</span></span><input type="checkbox" data-opt="includeQurious" ${o.includeQurious ? "checked" : ""}></label>
+      <label class="switch"><span class="txt">装飾品の所持数を反映</span><input type="checkbox" data-opt="useDecoCount" ${o.useDecoCount ? "checked" : ""}></label>
+      <label class="switch"><span class="txt">下位互換を除外（高速）</span><input type="checkbox" data-opt="pruneDominated" ${o.pruneDominated ? "checked" : ""}></label>
+      <label class="switch"><span class="txt">希望スキル全達成のみ</span><input type="checkbox" data-opt="onlyFullSoft" ${o.onlyFullSoft ? "checked" : ""}></label>
+    </div>
+    <div class="card">${fld("最大件数", `<select data-act="limit">${[100000, 20000, 5000, 1000, 500, 100].map((v) => `<option value="${v}" ${o.limit === v ? "selected" : ""}>${v.toLocaleString()}件</option>`).join("")}</select>`)}</div>`;
+  };
+  openModal({
+    title: "検索対象", body: body(),
+    onMount(modal) {
+      modal.addEventListener("change", (e) => {
+        const t = e.target;
+        if (t.dataset.opt) update((s) => { s.simOpts[t.dataset.opt] = t.checked; });
+        else if (t.dataset.act === "limit") update((s) => { s.simOpts.limit = +t.value; });
+        else return;
+        if (tab === "search") renderSearch(); // 下の画面の要約も更新
+      });
+    },
+  });
 }
 
 function sbWeaponSection() {
@@ -2440,12 +2479,13 @@ function helpBody(key) {
       </ul>
       <h3>スキル条件</h3>
       <ul>
-        <li><b>＋スキル追加</b>: 発動させたいスキルを選びます。名前の一部・読み（例:「弱特」「こうげき」）でも探せます。選択済み（✓）のスキルをもう一度押すと、選択を外して条件から削除します。</li>
+        <li><b>＋追加</b>: 発動させたいスキルを選びます。名前の一部・読み（例:「弱特」「こうげき」）でも探せます。選択済み（✓）のスキルをもう一度押すと、選択を外して条件から削除します。</li>
         <li><b>スキル名</b>を押すと、そのスキルの<b>スキル内容</b>と<b>スキル詳細</b>（Lvごとの効果）を表示します。スキル選択画面では各行の<b>詳細</b>で表示します。</li>
-        <li><b>並び順＝優先度</b>: 上ほど優先。<b>↑↓</b>で入れ替え、<b>✕</b>で削除。</li>
+        <li><b>並び順＝優先度</b>: 上ほど優先。<b>並べ替え</b>を押すと<b>↑↓</b>で入れ替え、<b>✕</b>で削除できます（<b>すべて削除</b>もここ）。<b>完了</b>で戻ります。</li>
         <li><b>Lv</b>: 必要なスキルLvを選びます。${w ? "シリーズ／グループスキルは発動段階（例: 力自慢Ⅱ＝4部位）を選びます。" : ""}</li>
-        <li><b>必須 ON</b>: 必ず満たす組み合わせだけを表示します。数の制限はありません。</li>
-        <li><b>必須 OFF（希望）</b>: 満たせなくても表示し、優先度の高いスキルから順にできるだけ満たすよう装飾品を割り当てます。</li>
+        <li><b>必須／希望</b>: 押すたびに切り替わります。見出しの横に必須と希望の数が出ます。</li>
+        <li><b>必須</b>: 必ず満たす組み合わせだけを表示します。数の制限はありません。</li>
+        <li><b>希望</b>: 満たせなくても表示し、優先度の高いスキルから順にできるだけ満たすよう装飾品を割り当てます。</li>
       </ul>
       <h3>武器</h3>
       ${w ? `<ul>
@@ -2459,6 +2499,7 @@ function helpBody(key) {
         <li><b>個別の武器</b>: その武器に固定して探します。</li>
       </ul>`}
       <h3>検索対象</h3>
+      <p>今の設定が1行にまとめて出ます。押すと切り替える画面が開きます。</p>
       <dl>
         <dt>未所持の装備も使う</dt><dd>OFFにすると、所持登録した${w ? "防具・武器・固定護石" : "防具"}と、登録した${w ? "アーティア・光るお守り" : "傀異錬成防具・護石"}だけで探します。</dd>
         <dt>${w ? "アーティアを使う" : "傀異錬成防具を使う"}</dt><dd>登録した${w ? "アーティア武器" : "傀異錬成防具"}を候補に入れます。</dd>
@@ -2787,7 +2828,6 @@ view.addEventListener("change", (e) => {
   if (t.dataset.wslot != null) { update((s) => { s.simOpts.weaponSlots = readSlots(view, "wslot"); }); return; }
   const condEl = t.closest(".cond");
   if (act === "cond-lv") { update((s) => { s.conds[+condEl.dataset.i].level = +t.value; }); return; }
-  if (act === "cond-req") { update((s) => { s.conds[+condEl.dataset.i].required = t.checked; }); rerender(); return; }
   if (act === "weapon-sel") { update((s) => { s.simOpts.weapon = t.value; }); rerender(); return; }
   if (act === "wtype") { update((s) => { s.simOpts.weaponType = t.value; s.simOpts.weapon = "type"; }); rerender(); return; }
   if (act === "ww-type") { update((s) => { s.ui.wwType = t.value; }); renderEquipBody(); return; }
@@ -2863,6 +2903,17 @@ view.addEventListener("click", (e) => {
         onPick(n) { update((s) => { s.conds.push({ skill: n, level: SKILL[n].max, required: true }); }); rerender(); },
         onUnpick(n) { update((s) => { s.conds = s.conds.filter((c) => c.skill !== n); }); rerender(); },
       });
+      break;
+    case "cond-req":
+      update((s) => { const c = s.conds[+condEl.dataset.i]; c.required = !c.required; });
+      rerender();
+      break;
+    case "cond-edit":
+      condEdit = !condEdit;
+      rerender();
+      break;
+    case "opts":
+      openOptsSheet();
       break;
     case "cond-clear":
       if (confirm("スキル条件をすべて削除しますか？")) { update((s) => { s.conds = []; }); rerender(); }

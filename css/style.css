@@ -190,15 +190,22 @@ button.chip.on { background: var(--accent); color: var(--accent-ink); }
 .sortbar select { flex: 1; min-width: 150px; }
 .sortbar .lbl { font-size: var(--fs-sm); color: var(--ink2); }
 
-/* 条件リスト */
-.cond { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 6px 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+/* 条件リスト: 1行（優先度｜スキル名｜Lv｜必須/希望）。並べ替え中は Lv と札の代わりに ↑↓✕ */
+.card.conds { padding: 0 12px 0 16px; }
+.cond { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 52px; padding: 4px 0; border-top: 1px solid var(--line); }
 .cond:first-child { border-top: 0; }
-.cond .pri { width: 24px; height: 24px; border-radius: 50%; background: var(--chip); font-size: var(--fs-sm); font-weight: 700; display: flex; align-items: center; justify-content: center; }
-.cond .nm { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cond .ctl { display: flex; gap: 4px; align-items: center; }
-.cond .ctl2 { grid-column: 2 / 4; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.cond select { min-height: 44px; padding: 0 34px 0 12px; }
-.cond.req .pri { background: var(--accent); color: var(--accent-ink); }
+.cond .pri { font-size: var(--fs-sm); font-weight: 700; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.cond .nm { font-size: var(--fs-md); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cond .ctl { display: flex; gap: 6px; align-items: center; }
+.cond .ctl .btn.icon { width: 40px; min-height: 40px; height: 40px; }
+.cond select.lv-sel { height: 36px; min-height: 36px; width: auto; min-width: 72px; max-width: 132px; padding: 0 28px 0 10px; background-position: right 10px center; font-variant-numeric: tabular-nums; }
+.req-chip { position: relative; height: 36px; min-width: 56px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--switch-off); background: var(--card); color: var(--ink2); font-size: var(--fs-sm); cursor: pointer; }
+.req-chip.on { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.req-chip::after { content: ""; position: absolute; inset: -6px -2px; }
+h2 .h-sub { font-weight: 400; margin-left: 4px; }
+/* 要約を1行で見せ、押すとシートで開くカード */
+.sum-btn { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 52px; text-align: left; font: inherit; font-size: var(--fs-sm); color: var(--ink); cursor: pointer; }
+.sum-btn .chev { width: 20px; height: 20px; color: var(--ink2); }
 
 /* リスト */
 .list { display: flex; flex-direction: column; gap: 12px; }
@@ -429,7 +436,7 @@ button.chip.sk::after { inset: -6px -2px; }
 /* 段と段・段と項目の間隔を統一 */
 .field + .g2, .g2 + .field, .g2 + .g2, .g3 + .field, .field + .g3 { margin-top: 12px; }
 /* 同じ行の入力欄・ボタンは高さ44pxに統一 */
-.cond select { min-height: 44px; }
+/* (スキル条件の Lv は .cond select.lv-sel で 36px) */
 .field .row.nowrap { gap: 8px; }
 .field .row.nowrap > .btn.icon { width: 44px; min-height: 44px; flex: none; }
 select[disabled], input[disabled] { opacity: .5; }
