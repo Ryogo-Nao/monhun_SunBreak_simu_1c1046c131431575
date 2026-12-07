@@ -179,11 +179,10 @@ button.chip.on { background: var(--accent); color: var(--accent-ink); }
 
 /* スロット */
 .slots { display: inline-flex; gap: 3px; vertical-align: middle; }
-.slot { display: inline-flex; align-items: center; justify-content: center; min-width: 19px; height: 19px; padding: 0 3px; border-radius: var(--r-slot); border: 1.5px solid var(--slot); font-size: var(--fs-xs); font-weight: 700; line-height: 1; }
-.slot.s4 { background: var(--slot); color: var(--card); }
+.slot { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; box-sizing: border-box; font-variant-numeric: tabular-nums; padding: 0 3px; border-radius: var(--r-slot); border: 1.5px solid var(--slot); font-size: var(--fs-xs); font-weight: 700; line-height: 1; }
 .slot.empty { border-style: dashed; opacity: .35; }
-.slot.free { border-color: var(--ok); color: var(--ok); }
-.slot.free.s4 { background: var(--ok); color: var(--card); }
+/* 塗り＝装飾品あり／枠＝空き */
+.slot.fill { background: var(--slot); color: var(--card); }
 
 /* ソートバー */
 .sortbar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
@@ -220,7 +219,17 @@ h2 .h-sub { font-weight: 400; margin-left: 4px; }
 .tag.own { background: var(--ok-soft); color: var(--ok); }
 .tag.part { background: var(--bar); color: var(--bar-ink); }
 
-/* 結果カード */
+/* 結果カード: 番号と操作 / 数値の枠（防御・会心・空き）/ 発動スキル（達成は緑・未達は赤）/ 部位 */
+.item.res { padding: 12px 12px 12px 16px; }
+.stats { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.3fr) minmax(0, 1.4fr); gap: 0; margin: 8px 0 0; border-radius: var(--r-ctl); background: var(--bg); }
+.stats > div { padding: 6px 10px; min-width: 0; }
+.stats .sl { display: block; font-size: var(--fs-xs); font-weight: 600; color: var(--ink2); }
+.stats b { display: block; font-size: var(--fs-md); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stats .sv { display: block; font-size: var(--fs-sm); line-height: 1.7; font-variant-numeric: tabular-nums; }
+.res-goals { margin-top: 10px; }
+.res .pieces { margin-top: 8px; }
+.res-foot { margin-top: 6px; }
+.res-head .btn.save { color: var(--accent); border-color: var(--accent); font-weight: 700; }
 .res-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .res-head .no { font-weight: 800; color: var(--ink); font-size: var(--fs-lg); font-variant-numeric: tabular-nums; }
 .pieces { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: var(--fs-md); }
@@ -271,9 +280,7 @@ a { color: var(--accent); }
 
 /* ワイルズ: 武器用スロット（丸）と防具用スロット（四角） */
 .slot.w { border-radius: 50%; border-color: var(--wslot); color: var(--wslot); min-width: 19px; }
-.slot.w.s3 { background: var(--wslot); color: var(--card); }
-.slot.w.free { border-color: var(--ok); color: var(--ok); }
-.slot.w.free.s3 { background: var(--ok); color: var(--card); }
+.slot.w.fill { background: var(--wslot); color: var(--card); }
 .chip.dim { opacity: .55; }
 
 /* 長い選択肢でも横にはみ出さない */

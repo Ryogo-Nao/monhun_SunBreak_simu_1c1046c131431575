@@ -83,13 +83,14 @@ function slotsHTML(slots, opt = {}) {
   if (!n && !ws.length) h += '<span class="muted small">なし</span>';
   return h + "</span>";
 }
-function slotTag(size, type, free) {
-  return `<span class="slot${type === "W" && isW() ? " w" : ""}${free ? " free" : ""} s${size}">${size}</span>`;
+// スロット1つ: 塗り＝装飾品あり（fill）／枠＝空き。ワイルズの武器用は丸
+function slotTag(size, type, free, fill) {
+  return `<span class="slot${type === "W" && isW() ? " w" : ""}${free ? " free" : ""}${fill ? " fill" : ""} s${size}">${size}</span>`;
 }
 // opt: { targets(pt), result, delta }
 function skillChips(skills, opt = {}) {
   // 結果表示では、条件外で未発動のシリーズ/グループスキルは省略
-  const ent = Object.entries(skills || {}).filter(([k, v]) => v !== 0 &&
+  const ent = Object.entries(skills || {}).filter(([k, v]) => (v !== 0 || (opt.result && (opt.targets || {})[k] != null)) &&
     !(opt.result && thr(k) && ptsToLv(k, v) === 0 && (opt.targets || {})[k] == null));
   if (!ent.length) return '<span class="muted small">スキルなし</span>';
   const tg = opt.targets || {};
@@ -107,6 +108,8 @@ function skillChips(skills, opt = {}) {
         if (!lv && tg[k] == null) cls += " dim";
       } else txt = `${k}+${v}`;
     } else txt = `${k}Lv${v}`;
+    // 結果: 条件を満たしていないスキルは「今/目標」で示す
+    if (opt.result && tg[k] != null && v < tg[k]) txt = t ? `${k} ${v}/${tg[k]}pt` : `${k} Lv${v}/${tg[k]}`;
     return `<button type="button" class="${cls} sk" data-skill-info="${esc(k)}">${esc(txt)}</button>`;
   }).join("");
 }
@@ -197,7 +200,7 @@ function skillText(skills) {
 }
 // 結果・マイセット共通: 部位1行（装備名＋登録番号＋メモ、その装備のスキル、装着する装飾品）
 function pieceRowHTML({ part, tag = "", name, no, note, skills, decos, extra = "" }) {
-  const decoTxt = (decos || []).map((d) => d.deco ? `${slotTag(d.size, d.type)}${esc(d.deco)}` : `${slotTag(d.size, d.type, true)}空き`).join(" ");
+  const decoTxt = (decos || []).map((d) => d.deco ? `${slotTag(d.size, d.type, false, true)}${esc(d.deco)}` : `${slotTag(d.size, d.type, true)}空き`).join(" ");
   const st = skillText(skills);
   return `<tr><td class="p">${PART_LABEL[part]}</td><td class="n">
     <div class="pname">${tag}${esc(name)}${regNoHTML(no)}${note ? ` <span class="pnote">${esc(note)}</span>` : ""} ${extra}</div>
@@ -1237,17 +1240,23 @@ function resultCard(r, targets) {
       skills: main?.skills, decos: r.decos.filter((d) => d.piece === pi), extra: alts,
     });
   }).join("");
-  const skills = Object.fromEntries(Object.entries(r.skills).sort((a, b) => (targets[b[0]] != null) - (targets[a[0]] != null) || b[1] - a[1]));
-  return `<div class="item">
+  // 条件のスキル（未達も含む）を先に、残りはLvの高い順
+  const all = { ...Object.fromEntries(Object.keys(targets).map((k) => [k, 0])), ...r.skills };
+  const skills = Object.fromEntries(Object.entries(all).sort((a, b) => (targets[b[0]] != null) - (targets[a[0]] != null) || b[1] - a[1]));
+  const a = affRange(r);
+  const aff = a.min === a.max ? pct(a.min) : `${pct(a.min)}〜${pct(a.max)}`;
+  return `<div class="item res">
     <div class="res-head"><span class="no">#${r._i + 1}</span>
-      <span class="muted small">防御 <b>${r.def}</b></span>
-      ${affHTML(r)}
-      <span class="muted small">空き ${freeHTML(r.free, r.freeW)}</span>
-      <span class="right"></span>${isW() ? "" : `<button class="btn sm" data-act="res-calc" data-i="${r._i}">火力</button>`}<button class="btn sm" data-act="save-set" data-i="${r._i}">${ICON_STAR}保存</button></div>
-    <table class="pieces">${rows}</table>
+      <span class="right"></span>${isW() ? "" : `<button class="btn sm" data-act="res-calc" data-i="${r._i}">火力</button>`}<button class="btn sm save" data-act="save-set" data-i="${r._i}">${ICON_STAR}保存</button></div>
+    <div class="stats">
+      <div><span class="sl">防御</span><b>${r.def}</b></div>
+      <div><span class="sl">会心${a.weapon ? "" : "（スキル）"}</span><b>${aff}</b></div>
+      <div><span class="sl">空き</span><span class="sv">${freeHTML(r.free, r.freeW)}</span></div>
+    </div>
+    <div class="chips res-goals">${skillChips(skills, { targets, result: true })}</div>
     ${(r.upgrades || []).length ? `<div class="upg">空きで ${r.upgrades.map((u) => `<button type="button" class="sk-link" data-skill-info="${esc(u.skill)}">${esc(u.skill)}</button>→${thr(u.skill) ? u.to + "pt" : "Lv" + u.to}`).join("・")}</div>` : ""}
-    <div class="chips" style="margin-top:6px">${skillChips(skills, { targets, result: true })}</div>
-    <div class="muted small" style="margin-top:4px">耐性 ${RES_LABEL.map((l, i) => l + r.res[i]).join(" ")}</div>
+    <table class="pieces">${rows}</table>
+    <div class="muted small res-foot">耐性 ${RES_LABEL.map((l, i) => l + r.res[i]).join(" ")}</div>
   </div>`;
 }
 
@@ -2543,7 +2552,8 @@ function helpBody(key) {
     case "results": return `
       <h3>見方</h3>
       <ul>
-        <li>部位ごとに、装備名・その装備のスキル・付ける装飾品が表示されます。${ex(slotTag(2, "A", true))} は空きスロットです。</li>
+        <li>上の枠に防御・会心・空きスロット、その下に発動スキル（条件を満たしたものは緑、満たしていないものは赤で「今/目標」）が出ます。</li>
+        <li>部位ごとに、装備名・その装備のスキル・付ける装飾品が表示されます。${ex(slotTag(2, "A", false, true))} 塗りは装飾品あり、${ex(slotTag(2, "A", true))} 枠は空きスロットです。</li>
         <li><span class="regno">No.3</span> は登録番号です。装備タブの一覧と同じ番号で、どの${w ? "アーティア・光るお守り" : "傀異錬成防具・護石・武器"}が選ばれたか分かります（メモも表示）。</li>
         ${w ? `<li>${ex(slotTag(3, "W"))} 丸は武器用スロット、${ex(slotTag(3, "A"))} 四角は防具用スロットです。武器用の装飾品は武器用スロットにだけ付きます。</li>` : ""}
         <li>スキルの色: <span class="chip ok">緑</span> 条件を達成、<span class="chip ng">赤</span> 未達（希望スキル）。</li>
