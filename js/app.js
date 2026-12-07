@@ -1213,7 +1213,7 @@ function renderResults() {
       ${sortBar("results", RESULT_SORTS(), "priority", "asc")}
       <input type="search" placeholder="絞り込み" data-act="res-filter" value="${esc(filter)}" style="width:100%">
     </div>
-    <div class="list cols" style="margin-top:10px">${shown.map((r) => resultCard(r, last.targets)).join("")}</div>
+    <div class="list cols">${shown.map((r) => resultCard(r, last.targets)).join("")}</div>
     ${list.length > resultShown ? `<button class="btn block" style="margin-top:10px" data-act="more">さらに表示（残り ${(list.length - resultShown).toLocaleString()}件）</button>` : ""}
   `;
   view.insertAdjacentHTML("afterbegin", searchSegHTML());
@@ -1623,7 +1623,7 @@ function quriousView() {
       <div class="seg" data-q-parts><button data-qp="" class="${!fp ? "on" : ""}">すべて</button>${PARTS.map((p) => `<button data-qp="${p}" class="${p === fp ? "on" : ""}">${PART_LABEL[p]}</button>`).join("")}</div>
       ${sortBar("qurious", Q_SORTS, "added", "desc")}
     </div>
-    <div class="list cols" style="margin-top:10px">${arr.map((x) => {
+    <div class="list cols">${arr.map((x) => {
       return `<div class="item ${x.q.enabled === false ? "off" : ""}" data-qid="${x.q.id}">
         <div class="ttl"><span class="tag part">${PART_LABEL[x.part]}</span><span class="grow">${esc(x.name)}${regNoHTML(x.no)}${x.note ? ` <span class="pnote">${esc(x.note)}</span>` : ""}</span>${slotsHTML(x.slots, { pad: true })}</div>
         <div class="meta"><span>防御${x.def}</span><span>${RES_LABEL.map((l, i) => l + x.res[i]).join(" ")}</span></div>
@@ -1772,7 +1772,7 @@ function artianView() {
       <div class="field"><div class="field-lbl">武器種</div><select data-act="artian-type"><option value="">すべて</option>${M.weaponTypes.map((t) => `<option ${t === ft ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></div>
       ${sortBar("artian", [["added", "登録順"], ["type", "武器種"], ["name", "名前"], ["slotSum", "スロット合計Lv"]], "added", "desc")}
     </div>
-    <div class="list cols" style="margin-top:10px">${arr.map((x) => `<div class="item ${x.a.enabled === false ? "off" : ""}" data-arid="${x.a.id}">
+    <div class="list cols">${arr.map((x) => `<div class="item ${x.a.enabled === false ? "off" : ""}" data-arid="${x.a.id}">
         <div class="ttl"><span class="tag part">${esc(x.type)}</span><span class="grow">${esc(x.name)}${regNoHTML(x.no)}${x.note ? ` <span class="pnote">${esc(x.note)}</span>` : ""}</span>${slotsHTML([], { wslots: x.wslots })}</div>
         <div class="chips">${skillChips(x.skills)}</div>
         <div class="acts"><label class="inline"><input type="checkbox" class="mini-switch" data-act="ar-enable" ${x.a.enabled !== false ? "checked" : ""}>検索対象</label>
@@ -1841,7 +1841,7 @@ function charmView() {
       <input type="search" placeholder="スキル名" data-act="charm-q" value="${esc(st.ui.charmQ || "")}" style="width:100%">
       ${sortBar("charm", CHARM_SORTS(), "added", "desc")}
     </div>
-    <div class="list cols" style="margin-top:10px" id="charm-list">${arr.map((x) => `<div class="item ${x.c.enabled === false ? "off" : ""}" data-cid="${x.c.id}">
+    <div class="list cols" id="charm-list">${arr.map((x) => `<div class="item ${x.c.enabled === false ? "off" : ""}" data-cid="${x.c.id}">
         <div class="ttl"><span class="grow">${esc(x.name)}${regNoHTML(x.no)}${x.note ? ` <span class="pnote">${esc(x.note)}</span>` : ""}</span>${slotsHTML(x.slots, { pad: true, wslots: x.wslots })}</div>
         <div class="chips">${skillChips(x.skills)}</div>
         <div class="acts"><label class="inline"><input type="checkbox" class="mini-switch" data-act="c-enable" ${x.c.enabled !== false ? "checked" : ""}>検索対象</label>
@@ -1875,7 +1875,7 @@ function fixedCharmView() {
       ${sortBar("fcharm", [["no", "標準（データ順）"], ["name", "名前"], ["rarity", "レア度"], ["skillTotal", "スキルLv合計"], ["owned", "所持"]], "no", "asc")}
       <div class="row"><button class="btn sm" data-act="fc-own-all">表示中を所持に</button><button class="btn sm" data-act="fc-own-none">表示中の所持を解除</button></div>
     </div>
-    <div class="list cols" style="margin-top:10px" id="fcharm-list">${fixedCharmRows(arr)}</div>`;
+    <div class="list cols" id="fcharm-list">${fixedCharmRows(arr)}</div>`;
 }
 function fixedCharmRows(arr) {
   const st = S();
@@ -1958,7 +1958,7 @@ function weaponView() {
     <h2><span class="grow">武器（${st.weapons.length}件）</span><button class="btn sm primary" data-act="w-new">＋登録</button></h2>
     <div class="card">${sortBar("weapon", WEAPON_SORTS, "added", "desc")}
 </div>
-    <div class="list cols" style="margin-top:10px">${arr.map((w) => `<div class="item ${w.enabled === false ? "off" : ""}" data-wid="${w.id}">
+    <div class="list cols">${arr.map((w) => `<div class="item ${w.enabled === false ? "off" : ""}" data-wid="${w.id}">
       <div class="ttl"><span class="grow">${esc(w.name)}${regNoHTML(w.no)}${w.note ? ` <span class="pnote">${esc(w.note)}</span>` : ""}</span>${slotsHTML(w.slots, { pad: true })}</div>
       <div class="meta"><span>${esc(w.type || "")}</span>${weaponStatText(w) ? `<span>${esc(weaponStatText(w))}</span>` : ""}</div>
       <div class="acts"><label class="inline"><input type="checkbox" class="mini-switch" data-act="w-enable" ${w.enabled !== false ? "checked" : ""}>検索対象</label>
@@ -2100,7 +2100,7 @@ function wildsWeaponView() {
       ${sortBar("wweapon", [["no", "標準（データ順）"], ["name", "名前"], ["rarity", "レア度"], ["attack", "攻撃力"], ["slotSum", "スロット合計Lv"], ["slotCount", "スロット数"], ["slot3", "Lv3スロット数"], ["skillTotal", "スキルLv合計"], ["owned", "所持"]], "no", "asc")}
       <div class="row"><button class="btn sm" data-act="ww-own-all">表示中を所持に</button><button class="btn sm" data-act="ww-own-none">表示中の所持を解除</button></div>
     </div>
-    <div class="list cols" style="margin-top:10px" id="ww-list">${wildsWeaponRows(wildsWeaponList())}</div>`;
+    <div class="list cols" id="ww-list">${wildsWeaponRows(wildsWeaponList())}</div>`;
 }
 function wildsWeaponRows(arr) {
   const st = S();
@@ -2137,7 +2137,7 @@ function decoView() {
       <div class="row"><button class="btn sm" data-act="deco-unlimited">全て無制限</button><button class="btn sm" data-act="deco-zero">表示中を0個に</button></div>
       <p class="muted small" style="margin:6px 0 0">所持数: 空欄（∞）＝無制限</p>
     </div>
-    <div class="list cols" style="margin-top:10px" id="deco-list">${arr.map((d) => {
+    <div class="list cols" id="deco-list">${arr.map((d) => {
       const c = st.decoCount[d.name];
       return `<div class="item" data-dn="${esc(d.name)}"><div class="ttl">${slotTag(d.size, d.type)}<span class="grow">${esc(d.name)}</span>
         <input type="number" min="0" inputmode="numeric" data-act="deco-count" value="${c == null ? "" : c}" placeholder="∞" aria-label="${esc(d.name)}の所持数（空欄で無制限）" style="width:72px"></div>
@@ -2415,19 +2415,23 @@ function renderMysets() {
   view.innerHTML = `
     <h2>マイセット（${G().short} ${st.mysets.length}件）</h2>
     <div class="card">${sortBar("mysets", [["savedAt", "保存日時"], ["def", "防御力"], ["freeCount", "空きスロット数"], ["freeCap", "空きスロット合計Lv"]], "savedAt", "desc")}</div>
-    <div class="list cols" style="margin-top:10px">${arr.map((x) => {
+    <div class="list cols">${arr.map((x) => {
       const targets = x.targets || Object.fromEntries((x.conds || []).map((c) => [c.skill, lvToPts(c.skill, c.level)]));
-      return `<div class="item" data-sid="${x.id}">
+      return `<div class="item res" data-sid="${x.id}">
         <div class="res-head"><input type="text" class="grow" data-act="set-memo" value="${esc(x.memo || "")}" placeholder="メモ（例: 太刀 火力）">
           <button class="btn sm danger" data-act="set-del">削除</button></div>
         <div class="row" style="margin-top:6px"><button class="btn sm" data-act="set-load-cond">条件を呼び出す</button><button class="btn sm" data-act="set-save-cond">条件を保存</button>${isW() ? "" : '<button class="btn sm" data-act="set-calc">火力</button>'}</div>
-        <div class="muted small" style="margin-top:4px">${new Date(x.savedAt).toLocaleString("ja-JP")} ／ 防御 <b>${x.def}</b> ／ 空き ${freeHTML(x.free, x.freeW)}</div>
+        <div class="stats">
+          <div><span class="sl">防御</span><b>${x.def}</b></div>
+          <div><span class="sl">保存日</span><b>${new Date(x.savedAt).toLocaleDateString("ja-JP")}</b></div>
+          <div><span class="sl">空き</span><span class="sv">${freeHTML(x.free, x.freeW)}</span></div>
+        </div>
+        <div class="chips res-goals">${skillChips(x.skills, { targets, result: true })}</div>
         <table class="pieces">${x.pieces.map((p) => pieceRowHTML({
           part: p.part, tag: itemTag({ kind: p.kind, key: p.key }), name: p.name, no: p.no, note: p.note,
           skills: p.skills, decos: p.decos,
           extra: regStatusHTML(p) + (p.inferred ? '<span class="tag">推定</span>' : "") + (p.cands ? `<span class="pnote">候補 ${p.cands.map((n) => "No." + n).join("・")}</span>` : ""),
-        })).join("")}</table>
-        <div class="chips" style="margin-top:6px">${skillChips(x.skills, { targets, result: true })}</div></div>`;
+        })).join("")}</table></div>`;
     }).join("") || '<p class="muted">未保存</p>'}</div>`;
 }
 

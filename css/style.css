@@ -404,7 +404,7 @@ button.chip.sk::after { inset: -6px -2px; }
 .modal .mf { flex-wrap: wrap; }
 
 /* ===== 検索タブ上部の［条件｜結果］ ===== */
-.search-seg { margin-bottom: 10px; }
+.search-seg, [data-equip-tabs] { margin-bottom: 12px; }
 .search-seg .cnt { display: inline-block; min-width: 1.4em; padding: 0 5px; margin-left: 2px; border-radius: 999px; background: var(--chip); font-size: var(--fs-xs); }
 
 /* ===== 火力 ===== */
