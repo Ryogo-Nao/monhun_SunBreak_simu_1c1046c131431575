@@ -1566,7 +1566,7 @@ function armorView() {
   const part = ui.armorPart || "head";
   const arr = armorFilterList();
   return `
-    <h2><span class="grow">防具（所持 ${Object.keys(st.ownedArmor).length}件）</span></h2>
+    <h2><span class="grow">防具（所持 <span data-armor-count>${Object.keys(st.ownedArmor).length}</span>件）</span></h2>
     <div class="card">
       <div class="seg" data-armor-parts>${PARTS.map((p) => `<button data-ap="${p}" class="${p === part ? "on" : ""}">${PART_LABEL[p]}</button>`).join("")}</div>
       <div class="row" style="margin-top:8px"><input type="search" class="grow" placeholder="防具名・スキル名" data-act="armor-q" value="${esc(ui.armorQ || "")}"></div>
@@ -1576,6 +1576,14 @@ function armorView() {
     </div>
     <div class="list cols" id="armor-list">${armorRows(arr)}</div>`;
 }
+// 防具の状態は3択（未所持／所持／除外）。除外は所持より優先
+const ARMOR_STATES = ["未所持", "所持", "除外"];
+const armorState = (id) => (S().excludedArmor[id] ? 2 : S().ownedArmor[id] ? 1 : 0);
+function armorStateHTML(a) {
+  const cur = armorState(a.id);
+  return `<div class="tri" role="group" aria-label="${esc(a.name)}の所持">${ARMOR_STATES.map((l, v) =>
+    `<button type="button" data-act="armor-state" data-v="${v}" class="${v === cur ? "on" : ""} v${v}" aria-pressed="${v === cur ? "true" : "false"}">${l}</button>`).join("")}</div>`;
+}
 function armorRows(arr) {
   const st = S();
   const qByBase = {};
@@ -1584,10 +1592,8 @@ function armorRows(arr) {
       <div class="ttl"><span class="grow">${esc(a.name)}</span>${slotsHTML(a.slots, { pad: true })}</div>
       <div class="meta"><span>R${a.rarity}</span><span>防御${a.def}</span><span>${RES_LABEL.map((l, i) => l + a.res[i]).join(" ")}</span>${a.sex ? `<span>${a.sex === 1 ? "男性用" : "女性用"}</span>` : ""}${qByBase[a.id] ? `<span class="tag q">傀異 ${qByBase[a.id]}件</span>` : ""}</div>
       <div class="chips">${skillChips(a.skills)}</div>
-      <div class="acts">
-        <label class="inline"><input type="checkbox" class="mini-switch" data-act="own" ${st.ownedArmor[a.id] ? "checked" : ""}>所持</label>
-        <label class="inline"><input type="checkbox" class="mini-switch" data-act="exclude" ${st.excludedArmor[a.id] ? "checked" : ""}>除外</label>
-        ${isW() ? "" : '<button class="btn sm right" data-act="q-new-from">＋傀異錬成</button>'}
+      <div class="acts">${armorStateHTML(a)}
+        ${isW() ? "" : '<button class="btn sm" data-act="q-new-from">＋傀異錬成</button>'}
       </div></div>`).join("") || '<p class="muted">該当する防具がありません</p>';
 }
 
@@ -2580,8 +2586,9 @@ function helpBody(key) {
     case "armor": return `
       <ul>
         <li>部位を切り替え、名前やスキル名で探せます。</li>
-        <li><b>所持</b>: 持っている防具に付けます。「未所持の装備も使う」をOFFにしたときの候補になります。</li>
-        <li><b>除外</b>: 常に検索に使いません。</li>
+        <li><b>未所持／所持／除外</b>: 防具ごとに1つ選びます。</li>
+        <li><b>所持</b>: 持っている防具。「未所持の装備も使う」をOFFにしたときの候補になります。</li>
+        <li><b>除外</b>: 常に検索に使いません（薄く表示されます）。</li>
         <li><b>表示中を所持に／所持を解除</b>: いま一覧に出ている防具をまとめて切り替えます。</li>
         ${w ? "" : "<li><b>＋傀異錬成</b>: その防具をベースに傀異錬成防具を登録します。</li>"}
         <li>スロット: ${ex(slotTag(3, "A") + '<span class="slot empty">-</span>')} 数字はスロットLv、「-」は空きなしです。</li>
@@ -2857,15 +2864,6 @@ view.addEventListener("change", (e) => {
     rerender();
     return;
   }
-  if (act === "own" || act === "exclude") {
-    const id = t.closest("[data-id]").dataset.id;
-    update((s) => {
-      const m = act === "own" ? s.ownedArmor : s.excludedArmor;
-      if (t.checked) m[id] = true; else delete m[id];
-    });
-    if (act === "exclude") t.closest(".item").classList.toggle("off", t.checked);
-    return;
-  }
   if (act === "ww-own") { const id = t.closest("[data-wwid]").dataset.wwid; update((s) => { if (t.checked) s.ownedWeapons[id] = true; else delete s.ownedWeapons[id]; }); return; }
   if (act === "fc-own") { const id = t.closest("[data-fcid]").dataset.fcid; update((s) => { if (t.checked) s.ownedCharms[id] = true; else delete s.ownedCharms[id]; }); return; }
   const toggle = (list, attr) => { const id = t.closest(`[${attr}]`).getAttribute(attr); update((s) => { s[list].find((x) => x.id === id).enabled = t.checked; }); t.closest(".item").classList.toggle("off", !t.checked); };
@@ -2914,6 +2912,21 @@ view.addEventListener("click", (e) => {
         onUnpick(n) { update((s) => { s.conds = s.conds.filter((c) => c.skill !== n); }); rerender(); },
       });
       break;
+    case "armor-state": {
+      const item = el.closest("[data-id]");
+      const id = item.dataset.id;
+      const v = +el.dataset.v;
+      update((s) => {
+        if (v === 2) { s.excludedArmor[id] = true; delete s.ownedArmor[id]; }
+        else { delete s.excludedArmor[id]; if (v === 1) s.ownedArmor[id] = true; else delete s.ownedArmor[id]; }
+      });
+      // 一覧のスクロール位置を保つため、その行だけ書き換える
+      item.classList.toggle("off", v === 2);
+      item.querySelectorAll("[data-act=armor-state]").forEach((b) => { const on = +b.dataset.v === v; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false"); });
+      const h = view.querySelector("[data-armor-count]");
+      if (h) h.textContent = Object.keys(S().ownedArmor).length;
+      break;
+    }
     case "cond-req":
       update((s) => { const c = s.conds[+condEl.dataset.i]; c.required = !c.required; });
       rerender();
@@ -2982,7 +2995,7 @@ view.addEventListener("click", (e) => {
     case "own-all":
     case "own-none": {
       const arr = armorFilterList();
-      update((s) => { for (const a of arr) { if (act === "own-all") s.ownedArmor[a.id] = true; else delete s.ownedArmor[a.id]; } });
+      update((s) => { for (const a of arr) { if (act === "own-all") { if (!s.excludedArmor[a.id]) s.ownedArmor[a.id] = true; } else delete s.ownedArmor[a.id]; } });
       renderEquipBody();
       break;
     }

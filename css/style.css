@@ -160,7 +160,7 @@ label.inline { display: inline-flex; align-items: center; gap: 6px; min-height: 
 .switch input:checked::after { transform: translateX(18px); }
 input.mini-switch { appearance: none; -webkit-appearance: none; width: 38px; height: 22px; border-radius: 11px; background: var(--switch-off); position: relative; margin: 0; cursor: pointer; flex: none; }
 input.mini-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .15s; }
-input.mini-switch:checked { background: var(--accent); }
+input.mini-switch:checked { background: var(--ok); } /* スイッチのONは大小とも緑で統一 */
 input.mini-switch:checked::after { transform: translateX(16px); }
 
 /* セグメント・チップ */
@@ -208,6 +208,7 @@ h2 .h-sub { font-weight: 400; margin-left: 4px; }
 
 /* リスト */
 .list { display: flex; flex-direction: column; gap: 12px; }
+.card + .list, .card + .list.cols { margin-top: 12px; }
 .item { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-card); padding: 12px 12px 12px 16px; box-shadow: var(--shadow); }
 .item.off { opacity: .55; }
 .item .ttl { font-weight: 700; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -218,6 +219,14 @@ h2 .h-sub { font-weight: 400; margin-left: 4px; }
 .tag.q { background: var(--chip); color: var(--ink); }
 .tag.own { background: var(--ok-soft); color: var(--ok); }
 .tag.part { background: var(--bar); color: var(--bar-ink); }
+
+/* 3択（未所持／所持／除外） */
+.tri { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 3px; border-radius: var(--r-ctl); background: var(--chip); }
+.tri button { position: relative; height: 30px; border: 0; border-radius: 9px; background: none; color: var(--ink2); font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; }
+.tri button::after { content: ""; position: absolute; inset: -6px 0; }
+.tri button.on { background: var(--card); color: var(--ink); font-weight: 700; box-shadow: 0 1px 2px rgba(15, 23, 42, .08); }
+.tri button.on.v1 { background: var(--accent); color: var(--accent-ink); }
+.item .acts .tri + .btn { flex: none; }
 
 /* 結果カード: 番号と操作 / 数値の枠（防御・会心・空き）/ 発動スキル（達成は緑・未達は赤）/ 部位 */
 .item.res { padding: 12px 12px 12px 16px; }
@@ -330,7 +339,9 @@ select { text-overflow: ellipsis; }
 .skill-row:first-of-type { border-top: 0; padding-top: 0; }
 .skill-row .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .skill-row select { width: 100%; min-width: 0; }
-.btn.pick { justify-content: flex-start; width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* 選ぶボタン（スキルを選択など）は入力欄と同じ見た目: 16px・左寄せ */
+.btn.pick { justify-content: flex-start; width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 16px; padding: 0 12px; }
+.btn.pick .muted { font-size: inherit; }
 .pick-row { display: flex; gap: 10px; align-items: flex-start; }
 .pick-row .grow { min-width: 0; }
 .field .seg { width: 100%; }
