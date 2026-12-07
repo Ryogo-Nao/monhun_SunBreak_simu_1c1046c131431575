@@ -44,6 +44,7 @@ let resultShown = 30;
 // ユーティリティ
 // ======================================================================
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ICON_CHEVRON = '<svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>';
 const ICON_STAR = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3.5 2.6 5.3 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.3-4.1 5.9-.8z"/></svg>';
 function toast(msg) {
   const t = document.getElementById("toast");
@@ -82,13 +83,14 @@ function slotsHTML(slots, opt = {}) {
   if (!n && !ws.length) h += '<span class="muted small">なし</span>';
   return h + "</span>";
 }
-function slotTag(size, type, free) {
-  return `<span class="slot${type === "W" && isW() ? " w" : ""}${free ? " free" : ""} s${size}">${size}</span>`;
+// スロット1つ: 塗り＝装飾品あり（fill）／枠＝空き。ワイルズの武器用は丸
+function slotTag(size, type, free, fill) {
+  return `<span class="slot${type === "W" && isW() ? " w" : ""}${free ? " free" : ""}${fill ? " fill" : ""} s${size}">${size}</span>`;
 }
 // opt: { targets(pt), result, delta }
 function skillChips(skills, opt = {}) {
   // 結果表示では、条件外で未発動のシリーズ/グループスキルは省略
-  const ent = Object.entries(skills || {}).filter(([k, v]) => v !== 0 &&
+  const ent = Object.entries(skills || {}).filter(([k, v]) => (v !== 0 || (opt.result && (opt.targets || {})[k] != null)) &&
     !(opt.result && thr(k) && ptsToLv(k, v) === 0 && (opt.targets || {})[k] == null));
   if (!ent.length) return '<span class="muted small">スキルなし</span>';
   const tg = opt.targets || {};
@@ -106,6 +108,8 @@ function skillChips(skills, opt = {}) {
         if (!lv && tg[k] == null) cls += " dim";
       } else txt = `${k}+${v}`;
     } else txt = `${k}Lv${v}`;
+    // 結果: 条件を満たしていないスキルは「今/目標」で示す
+    if (opt.result && tg[k] != null && v < tg[k]) txt = t ? `${k} ${v}/${tg[k]}pt` : `${k} Lv${v}/${tg[k]}`;
     return `<button type="button" class="${cls} sk" data-skill-info="${esc(k)}">${esc(txt)}</button>`;
   }).join("");
 }
@@ -196,7 +200,7 @@ function skillText(skills) {
 }
 // 結果・マイセット共通: 部位1行（装備名＋登録番号＋メモ、その装備のスキル、装着する装飾品）
 function pieceRowHTML({ part, tag = "", name, no, note, skills, decos, extra = "" }) {
-  const decoTxt = (decos || []).map((d) => d.deco ? `${slotTag(d.size, d.type)}${esc(d.deco)}` : `${slotTag(d.size, d.type, true)}空き`).join(" ");
+  const decoTxt = (decos || []).map((d) => d.deco ? `${slotTag(d.size, d.type, false, true)}${esc(d.deco)}` : `${slotTag(d.size, d.type, true)}空き`).join(" ");
   const st = skillText(skills);
   return `<tr><td class="p">${PART_LABEL[part]}</td><td class="n">
     <div class="pname">${tag}${esc(name)}${regNoHTML(no)}${note ? ` <span class="pnote">${esc(note)}</span>` : ""} ${extra}</div>
@@ -793,29 +797,29 @@ function pasteShareDialog() {
 // ======================================================================
 // 画面: 検索
 // ======================================================================
+let condEdit = false; // スキル条件の「並べ替え」中（↑↓✕を出す）
+// スキル条件の行に出す短いLv表記（例: Lv7 / 力自慢Ⅱ）。プルダウンの幅を抑えるため
+const condLvLabel = (name, v) => (SKILL[name]?.thresholds ? SKILL[name].names[v - 1] : "Lv" + v);
 function renderSearch() {
   const st = S();
   const o = st.simOpts;
   const conds = st.conds;
+  if (!conds.length) condEdit = false;
   const condHTML = conds.length ? conds.map((c, i) => {
     const sk = SKILL[c.skill];
     const max = sk ? sk.max : 7;
+    const ctl = condEdit
+      ? `<button class="btn icon" data-act="cond-up" ${i === 0 ? "disabled" : ""} aria-label="${esc(c.skill)}の優先度を上げる">↑</button>
+        <button class="btn icon" data-act="cond-down" ${i === conds.length - 1 ? "disabled" : ""} aria-label="${esc(c.skill)}の優先度を下げる">↓</button>
+        <button class="btn icon danger" data-act="cond-del" aria-label="${esc(c.skill)}を削除">✕</button>`
+      : `<select class="lv-sel" data-act="cond-lv" aria-label="${esc(c.skill)}のLv">${lvOptions(max, c.level, (v) => condLvLabel(c.skill, v))}</select>
+        <button type="button" class="req-chip ${c.required ? "on" : ""}" data-act="cond-req" aria-pressed="${c.required ? "true" : "false"}" aria-label="${esc(c.skill)}: ${c.required ? "必須" : "希望"}（押すと切り替え）">${c.required ? "必須" : "希望"}</button>`;
     return `<div class="cond ${c.required ? "req" : ""}" data-i="${i}">
       <span class="pri" title="優先度">${i + 1}</span>
       <button type="button" class="nm sk-link" data-skill-info="${esc(c.skill)}">${esc(c.skill)}</button>
-      <span class="ctl">
-        <button class="btn sm icon" data-act="cond-up" ${i === 0 ? "disabled" : ""} aria-label="優先度を上げる">↑</button>
-        <button class="btn sm icon" data-act="cond-down" ${i === conds.length - 1 ? "disabled" : ""} aria-label="優先度を下げる">↓</button>
-        <button class="btn sm icon danger" data-act="cond-del" aria-label="削除">✕</button>
-      </span>
-      <span class="ctl2">
-        <select data-act="cond-lv" aria-label="${esc(c.skill)}のLv">${lvOptions(max, c.level, (v) => lvLabel(c.skill, v))}</select>
-        <label class="inline"><input type="checkbox" class="mini-switch" data-act="cond-req" ${c.required ? "checked" : ""}> 必須</label>
-      </span></div>`;
-  }).join("") : '<p class="muted">スキル未選択</p>';
-
-  const w = isW();
-  const augCount = w ? st.artians.filter((a) => a.enabled !== false).length : st.qurious.filter((q) => q.enabled !== false).length;
+      <span class="ctl">${ctl}</span></div>`;
+  }).join("") : '<p class="muted" style="margin:0">スキル未選択</p>';
+  const nReq = conds.filter((c) => c.required).length;
 
   const act = activeSaved();
   const nSaved = st.savedConds.length;
@@ -829,22 +833,16 @@ function renderSearch() {
   </div>
   <div class="grid2">
   <div>
-    <h2><span class="grow">スキル条件</span>
-      <button class="btn sm" data-act="cond-clear" ${conds.length ? "" : "disabled"}>クリア</button>
-      <button class="btn sm primary" data-act="cond-add">＋スキル追加</button></h2>
-    <div class="card">${condHTML}</div>
+    <h2><span class="grow">スキル${conds.length ? ` <span class="muted h-sub">必須${nReq}・希望${conds.length - nReq}</span>` : ""}</span>
+      ${condEdit ? '<button class="btn sm danger" data-act="cond-clear">すべて削除</button>' : ""}
+      <button class="btn sm" data-act="cond-edit" ${conds.length ? "" : "disabled"} aria-pressed="${condEdit ? "true" : "false"}">${condEdit ? "完了" : "並べ替え"}</button>
+      ${condEdit ? "" : '<button class="btn sm primary" data-act="cond-add">＋追加</button>'}</h2>
+    <div class="card conds">${condHTML}</div>
   </div>
   <div>
-    ${w ? wildsWeaponSection() : sbWeaponSection()}
+    ${isW() ? wildsWeaponSection() : sbWeaponSection()}
     <h2>検索対象</h2>
-    <div class="card">
-      <label class="switch"><span class="txt">未所持の装備も使う</span><input type="checkbox" data-opt="includeUnowned" ${o.includeUnowned ? "checked" : ""}></label>
-      <label class="switch"><span class="txt">${w ? "アーティアを使う" : "傀異錬成防具を使う"} <span class="muted small">${augCount}件</span></span><input type="checkbox" data-opt="includeQurious" ${o.includeQurious ? "checked" : ""}></label>
-      <label class="switch"><span class="txt">装飾品の所持数を反映</span><input type="checkbox" data-opt="useDecoCount" ${o.useDecoCount ? "checked" : ""}></label>
-      <label class="switch"><span class="txt">下位互換を除外（高速）</span><input type="checkbox" data-opt="pruneDominated" ${o.pruneDominated ? "checked" : ""}></label>
-      <label class="switch"><span class="txt">希望スキル全達成のみ</span><input type="checkbox" data-opt="onlyFullSoft" ${o.onlyFullSoft ? "checked" : ""}></label>
-      ${fld("最大件数", `<select data-act="limit">${[100000, 20000, 5000, 1000, 500, 100].map((v) => `<option value="${v}" ${o.limit === v ? "selected" : ""}>${v.toLocaleString()}件</option>`).join("")}</select>`)}
-    </div>
+    <button type="button" class="card sum-btn" data-act="opts"><span class="grow">${esc(optsSummary())}</span>${ICON_CHEVRON}</button>
   </div>
   </div>
   <div class="runbar">
@@ -853,6 +851,50 @@ function renderSearch() {
   </div>
   <div class="progress" id="progress"></div>`;
   view.insertAdjacentHTML("afterbegin", searchSegHTML());
+}
+// 検索対象の要約（1行）。押すとシートで切り替える
+function optsSummary() {
+  const st = S();
+  const o = st.simOpts;
+  const w = isW();
+  const augCount = w ? st.artians.filter((a) => a.enabled !== false).length : st.qurious.filter((q) => q.enabled !== false).length;
+  const aug = w ? "アーティア" : "傀異";
+  return [
+    o.includeUnowned ? "未所持も使う" : "所持のみ",
+    o.includeQurious ? `${aug} ${augCount}件` : `${aug}なし`,
+    o.useDecoCount ? "珠の所持数" : "",
+    o.pruneDominated ? "" : "下位互換も",
+    o.onlyFullSoft ? "希望全達成のみ" : "",
+    `${o.limit.toLocaleString()}件まで`,
+  ].filter(Boolean).join("・");
+}
+function openOptsSheet() {
+  const body = () => {
+    const st = S();
+    const o = st.simOpts;
+    const w = isW();
+    const augCount = w ? st.artians.filter((a) => a.enabled !== false).length : st.qurious.filter((q) => q.enabled !== false).length;
+    return `<div class="card">
+      <label class="switch"><span class="txt">未所持の装備も使う</span><input type="checkbox" data-opt="includeUnowned" ${o.includeUnowned ? "checked" : ""}></label>
+      <label class="switch"><span class="txt">${w ? "アーティアを使う" : "傀異錬成防具を使う"} <span class="muted small">${augCount}件</span></span><input type="checkbox" data-opt="includeQurious" ${o.includeQurious ? "checked" : ""}></label>
+      <label class="switch"><span class="txt">装飾品の所持数を反映</span><input type="checkbox" data-opt="useDecoCount" ${o.useDecoCount ? "checked" : ""}></label>
+      <label class="switch"><span class="txt">下位互換を除外（高速）</span><input type="checkbox" data-opt="pruneDominated" ${o.pruneDominated ? "checked" : ""}></label>
+      <label class="switch"><span class="txt">希望スキル全達成のみ</span><input type="checkbox" data-opt="onlyFullSoft" ${o.onlyFullSoft ? "checked" : ""}></label>
+    </div>
+    <div class="card">${fld("最大件数", `<select data-act="limit">${[100000, 20000, 5000, 1000, 500, 100].map((v) => `<option value="${v}" ${o.limit === v ? "selected" : ""}>${v.toLocaleString()}件</option>`).join("")}</select>`)}</div>`;
+  };
+  openModal({
+    title: "検索対象", body: body(),
+    onMount(modal) {
+      modal.addEventListener("change", (e) => {
+        const t = e.target;
+        if (t.dataset.opt) update((s) => { s.simOpts[t.dataset.opt] = t.checked; });
+        else if (t.dataset.act === "limit") update((s) => { s.simOpts.limit = +t.value; });
+        else return;
+        if (tab === "search") renderSearch(); // 下の画面の要約も更新
+      });
+    },
+  });
 }
 
 function sbWeaponSection() {
@@ -1171,7 +1213,7 @@ function renderResults() {
       ${sortBar("results", RESULT_SORTS(), "priority", "asc")}
       <input type="search" placeholder="絞り込み" data-act="res-filter" value="${esc(filter)}" style="width:100%">
     </div>
-    <div class="list cols" style="margin-top:10px">${shown.map((r) => resultCard(r, last.targets)).join("")}</div>
+    <div class="list cols">${shown.map((r) => resultCard(r, last.targets)).join("")}</div>
     ${list.length > resultShown ? `<button class="btn block" style="margin-top:10px" data-act="more">さらに表示（残り ${(list.length - resultShown).toLocaleString()}件）</button>` : ""}
   `;
   view.insertAdjacentHTML("afterbegin", searchSegHTML());
@@ -1198,17 +1240,23 @@ function resultCard(r, targets) {
       skills: main?.skills, decos: r.decos.filter((d) => d.piece === pi), extra: alts,
     });
   }).join("");
-  const skills = Object.fromEntries(Object.entries(r.skills).sort((a, b) => (targets[b[0]] != null) - (targets[a[0]] != null) || b[1] - a[1]));
-  return `<div class="item">
+  // 条件のスキル（未達も含む）を先に、残りはLvの高い順
+  const all = { ...Object.fromEntries(Object.keys(targets).map((k) => [k, 0])), ...r.skills };
+  const skills = Object.fromEntries(Object.entries(all).sort((a, b) => (targets[b[0]] != null) - (targets[a[0]] != null) || b[1] - a[1]));
+  const a = affRange(r);
+  const aff = a.min === a.max ? pct(a.min) : `${pct(a.min)}〜${pct(a.max)}`;
+  return `<div class="item res">
     <div class="res-head"><span class="no">#${r._i + 1}</span>
-      <span class="muted small">防御 <b>${r.def}</b></span>
-      ${affHTML(r)}
-      <span class="muted small">空き ${freeHTML(r.free, r.freeW)}</span>
-      <span class="right"></span>${isW() ? "" : `<button class="btn sm" data-act="res-calc" data-i="${r._i}">火力</button>`}<button class="btn sm" data-act="save-set" data-i="${r._i}">${ICON_STAR}保存</button></div>
-    <table class="pieces">${rows}</table>
+      <span class="right"></span>${isW() ? "" : `<button class="btn sm" data-act="res-calc" data-i="${r._i}">火力</button>`}<button class="btn sm save" data-act="save-set" data-i="${r._i}">${ICON_STAR}保存</button></div>
+    <div class="stats">
+      <div><span class="sl">防御</span><b>${r.def}</b></div>
+      <div><span class="sl">会心${a.weapon ? "" : "（スキル）"}</span><b>${aff}</b></div>
+      <div><span class="sl">空き</span><span class="sv">${freeHTML(r.free, r.freeW)}</span></div>
+    </div>
+    <div class="chips res-goals">${skillChips(skills, { targets, result: true })}</div>
     ${(r.upgrades || []).length ? `<div class="upg">空きで ${r.upgrades.map((u) => `<button type="button" class="sk-link" data-skill-info="${esc(u.skill)}">${esc(u.skill)}</button>→${thr(u.skill) ? u.to + "pt" : "Lv" + u.to}`).join("・")}</div>` : ""}
-    <div class="chips" style="margin-top:6px">${skillChips(skills, { targets, result: true })}</div>
-    <div class="muted small" style="margin-top:4px">耐性 ${RES_LABEL.map((l, i) => l + r.res[i]).join(" ")}</div>
+    <table class="pieces">${rows}</table>
+    <div class="muted small res-foot">耐性 ${RES_LABEL.map((l, i) => l + r.res[i]).join(" ")}</div>
   </div>`;
 }
 
@@ -1304,12 +1352,13 @@ function calcSummaryHTML() {
   const affTxt = `${r.affinity > 0 ? "+" : ""}${Math.round(r.affinity)}%`;
   return `<div class="calc-sum" id="calc-sum">
     <div class="cs-main"><span class="lbl">期待値</span><b>${f1(r.expected)}</b><span class="muted small">${esc(mon.name)}・${esc(part.name)}（${HIT_LABEL[r.hitType]}${r.hitzone}${r.element ? `・${ELEMENT_LABEL[r.element]}${r.eleHitzone}` : ""}）</span></div>
-    <div class="cs-sub">
-      <span>最大 <b>${f1(r.max)}</b></span><span>非会心 ${f1(r.normal)}</span>
-      <span>攻撃力 ${f1(r.attack)}</span><span>会心率 <b>${affTxt}</b></span><span>会心倍率 ×${r.affinity >= 0 ? r.critMul.toFixed(2) : "0.75"}</span>
-      ${r.element ? `<span>${ELEMENT_LABEL[r.element]}属性 ${f1(r.elementValue)}</span>` : ""}
-      <span class="muted">モーション値${opts.mv}</span>
-    </div></div>`;
+    <div class="stats cs-stats">
+      <div><span class="sl">最大</span><b>${f1(r.max)}</b></div>
+      <div><span class="sl">非会心</span><b>${f1(r.normal)}</b></div>
+      <div><span class="sl">会心率</span><b>${affTxt}</b></div>
+      <div><span class="sl">会心倍率</span><b>×${r.affinity >= 0 ? r.critMul.toFixed(2) : "0.75"}</b></div>
+    </div>
+    <div class="cs-sub muted small"><span>攻撃力 ${f1(r.attack)}</span>${r.element ? `<span>${ELEMENT_LABEL[r.element]}属性 ${f1(r.elementValue)}</span>` : ""}<span>モーション値${opts.mv}</span></div></div>`;
 }
 function calcChartHTML() {
   const { c, mon, on, opts } = calcInputs();
@@ -1374,13 +1423,15 @@ function renderCalc() {
   const ele = ELEMENTS.includes(w.element) ? w.element : "";
   view.innerHTML = `
     ${calcSummaryHTML()}
+    ${fsec("モンスター・部位", `
+      ${fld("モンスター", `<select data-act="c-mon">${CALC.monsters.map((m) => `<option value="${m.id}" ${m.id === mon.id ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select>`)}
+      <div class="calc-chart-box">${calcChartHTML()}</div>
+      <button class="btn sm hz-toggle" data-act="c-hz" aria-expanded="${st.ui.calcHz ? "true" : "false"}">肉質の表${st.ui.calcHz ? "を閉じる" : ""}</button>
+      <div class="hz-wrap ${st.ui.calcHz ? "" : "hide"}"><table class="hz"><thead><tr><th>部位</th>${["cut", "blunt", "shot"].map((k) => `<th class="${k === hit ? "cur" : ""}">${HIT_LABEL[k]}</th>`).join("")}${ELEMENTS.map((k) => `<th class="${k === ele ? "cur" : ""}">${ELEMENT_LABEL[k]}</th>`).join("")}</tr></thead>
+        <tbody>${mon.parts.map((p, i) => `<tr data-cpart="${i}" class="${i === c.part ? "sel" : ""}"><th>${esc(p.name)}</th>${["cut", "blunt", "shot"].map((k) => `<td class="${p[k] >= WEAK_RAW ? "weak" : ""}">${p[k]}</td>`).join("")}${ELEMENTS.map((k) => `<td class="${p[k] >= WEAK_ELE ? "weak-e" : ""}">${p[k]}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`)}
     ${fsec("武器", `
       ${fld("登録武器", `<select data-act="c-weapon"><option value="">手入力</option>${st.weapons.map((x) => `<option value="${x.id}" ${c.weaponId === x.id ? "selected" : ""}>No.${x.no} ${esc(x.name)}${x.attack ? "" : "（性能未入力）"}</option>`).join("")}</select>`)}
       <div data-calc-weapon style="margin-top:12px">${weaponStatFields(w, { typeAttr: 'data-act="c-wtype"', calc: true })}</div>`)}
-    ${fsec("モンスター・部位", `
-      ${fld("モンスター", `<select data-act="c-mon">${CALC.monsters.map((m) => `<option value="${m.id}" ${m.id === mon.id ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select>`)}
-      <div class="hz-wrap"><table class="hz"><thead><tr><th>部位</th>${["cut", "blunt", "shot"].map((k) => `<th class="${k === hit ? "cur" : ""}">${HIT_LABEL[k]}</th>`).join("")}${ELEMENTS.map((k) => `<th class="${k === ele ? "cur" : ""}">${ELEMENT_LABEL[k]}</th>`).join("")}</tr></thead>
-        <tbody>${mon.parts.map((p, i) => `<tr data-cpart="${i}" class="${i === c.part ? "sel" : ""}"><th>${esc(p.name)}</th>${["cut", "blunt", "shot"].map((k) => `<td class="${p[k] >= WEAK_RAW ? "weak" : ""}">${p[k]}</td>`).join("")}${ELEMENTS.map((k) => `<td class="${p[k] >= WEAK_ELE ? "weak-e" : ""}">${p[k]}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`)}
     ${fsec("攻撃", `<div class="g2">
         ${fld("肉質", `<select data-act="c-hit">${["cut", "blunt", "shot"].map((k) => `<option value="${k}" ${k === hit ? "selected" : ""}>${HIT_LABEL[k]}${k === (WEAPON_HIT[w.type] || "cut") ? "（標準）" : ""}</option>`).join("")}</select>`)}
         ${fld("モーション値", `<input type="number" inputmode="numeric" min="1" data-act="c-mv" value="${c.mv || 100}">`)}</div>
@@ -1389,7 +1440,7 @@ function renderCalc() {
         ${c.moveId ? '<button class="btn sm icon danger" data-act="c-move-del" aria-label="この技を削除">✕</button>' : ""}</div>`)}`)}
     ${fsec("スキル", `<div id="calc-skills">${calcSkillRowsHTML()}</div>
       <div class="g2" style="margin-top:12px"><button class="btn" data-act="c-sk-add">＋スキル追加</button><button class="btn" data-act="c-from-set">マイセットから</button></div>`)}
-    ${fsec("部位ごとの期待値", calcChartHTML())}`;
+`;
   bindWeaponStatFields(view.querySelector("[data-calc-weapon]"));
 }
 // 数値入力中は画面全体を描き直さず、結果だけ更新する（入力欄のフォーカスを保つ）
@@ -1397,8 +1448,8 @@ function refreshCalc() {
   const sum = document.getElementById("calc-sum");
   if (!sum) return;
   sum.outerHTML = calcSummaryHTML();
-  const ch = document.getElementById("calc-chart");
-  if (ch) ch.parentElement.innerHTML = calcChartHTML();
+  const ch = view.querySelector(".calc-chart-box");
+  if (ch) ch.innerHTML = calcChartHTML();
   const sk = document.getElementById("calc-skills");
   if (sk) sk.innerHTML = calcSkillRowsHTML();
 }
@@ -1518,7 +1569,7 @@ function armorView() {
   const part = ui.armorPart || "head";
   const arr = armorFilterList();
   return `
-    <h2><span class="grow">防具（所持 ${Object.keys(st.ownedArmor).length}件）</span></h2>
+    <h2><span class="grow">防具（所持 <span data-armor-count>${Object.keys(st.ownedArmor).length}</span>件）</span></h2>
     <div class="card">
       <div class="seg" data-armor-parts>${PARTS.map((p) => `<button data-ap="${p}" class="${p === part ? "on" : ""}">${PART_LABEL[p]}</button>`).join("")}</div>
       <div class="row" style="margin-top:8px"><input type="search" class="grow" placeholder="防具名・スキル名" data-act="armor-q" value="${esc(ui.armorQ || "")}"></div>
@@ -1528,6 +1579,14 @@ function armorView() {
     </div>
     <div class="list cols" id="armor-list">${armorRows(arr)}</div>`;
 }
+// 防具の状態は3択（未所持／所持／除外）。除外は所持より優先
+const ARMOR_STATES = ["未所持", "所持", "除外"];
+const armorState = (id) => (S().excludedArmor[id] ? 2 : S().ownedArmor[id] ? 1 : 0);
+function armorStateHTML(a) {
+  const cur = armorState(a.id);
+  return `<div class="tri" role="group" aria-label="${esc(a.name)}の所持">${ARMOR_STATES.map((l, v) =>
+    `<button type="button" data-act="armor-state" data-v="${v}" class="${v === cur ? "on" : ""} v${v}" aria-pressed="${v === cur ? "true" : "false"}">${l}</button>`).join("")}</div>`;
+}
 function armorRows(arr) {
   const st = S();
   const qByBase = {};
@@ -1536,10 +1595,8 @@ function armorRows(arr) {
       <div class="ttl"><span class="grow">${esc(a.name)}</span>${slotsHTML(a.slots, { pad: true })}</div>
       <div class="meta"><span>R${a.rarity}</span><span>防御${a.def}</span><span>${RES_LABEL.map((l, i) => l + a.res[i]).join(" ")}</span>${a.sex ? `<span>${a.sex === 1 ? "男性用" : "女性用"}</span>` : ""}${qByBase[a.id] ? `<span class="tag q">傀異 ${qByBase[a.id]}件</span>` : ""}</div>
       <div class="chips">${skillChips(a.skills)}</div>
-      <div class="acts">
-        <label class="inline"><input type="checkbox" class="mini-switch" data-act="own" ${st.ownedArmor[a.id] ? "checked" : ""}>所持</label>
-        <label class="inline"><input type="checkbox" class="mini-switch" data-act="exclude" ${st.excludedArmor[a.id] ? "checked" : ""}>除外</label>
-        ${isW() ? "" : '<button class="btn sm right" data-act="q-new-from">＋傀異錬成</button>'}
+      <div class="acts">${armorStateHTML(a)}
+        ${isW() ? "" : '<button class="btn sm" data-act="q-new-from">＋傀異錬成</button>'}
       </div></div>`).join("") || '<p class="muted">該当する防具がありません</p>';
 }
 
@@ -1566,7 +1623,7 @@ function quriousView() {
       <div class="seg" data-q-parts><button data-qp="" class="${!fp ? "on" : ""}">すべて</button>${PARTS.map((p) => `<button data-qp="${p}" class="${p === fp ? "on" : ""}">${PART_LABEL[p]}</button>`).join("")}</div>
       ${sortBar("qurious", Q_SORTS, "added", "desc")}
     </div>
-    <div class="list cols" style="margin-top:10px">${arr.map((x) => {
+    <div class="list cols">${arr.map((x) => {
       return `<div class="item ${x.q.enabled === false ? "off" : ""}" data-qid="${x.q.id}">
         <div class="ttl"><span class="tag part">${PART_LABEL[x.part]}</span><span class="grow">${esc(x.name)}${regNoHTML(x.no)}${x.note ? ` <span class="pnote">${esc(x.note)}</span>` : ""}</span>${slotsHTML(x.slots, { pad: true })}</div>
         <div class="meta"><span>防御${x.def}</span><span>${RES_LABEL.map((l, i) => l + x.res[i]).join(" ")}</span></div>
@@ -1715,7 +1772,7 @@ function artianView() {
       <div class="field"><div class="field-lbl">武器種</div><select data-act="artian-type"><option value="">すべて</option>${M.weaponTypes.map((t) => `<option ${t === ft ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></div>
       ${sortBar("artian", [["added", "登録順"], ["type", "武器種"], ["name", "名前"], ["slotSum", "スロット合計Lv"]], "added", "desc")}
     </div>
-    <div class="list cols" style="margin-top:10px">${arr.map((x) => `<div class="item ${x.a.enabled === false ? "off" : ""}" data-arid="${x.a.id}">
+    <div class="list cols">${arr.map((x) => `<div class="item ${x.a.enabled === false ? "off" : ""}" data-arid="${x.a.id}">
         <div class="ttl"><span class="tag part">${esc(x.type)}</span><span class="grow">${esc(x.name)}${regNoHTML(x.no)}${x.note ? ` <span class="pnote">${esc(x.note)}</span>` : ""}</span>${slotsHTML([], { wslots: x.wslots })}</div>
         <div class="chips">${skillChips(x.skills)}</div>
         <div class="acts"><label class="inline"><input type="checkbox" class="mini-switch" data-act="ar-enable" ${x.a.enabled !== false ? "checked" : ""}>検索対象</label>
@@ -1784,7 +1841,7 @@ function charmView() {
       <input type="search" placeholder="スキル名" data-act="charm-q" value="${esc(st.ui.charmQ || "")}" style="width:100%">
       ${sortBar("charm", CHARM_SORTS(), "added", "desc")}
     </div>
-    <div class="list cols" style="margin-top:10px" id="charm-list">${arr.map((x) => `<div class="item ${x.c.enabled === false ? "off" : ""}" data-cid="${x.c.id}">
+    <div class="list cols" id="charm-list">${arr.map((x) => `<div class="item ${x.c.enabled === false ? "off" : ""}" data-cid="${x.c.id}">
         <div class="ttl"><span class="grow">${esc(x.name)}${regNoHTML(x.no)}${x.note ? ` <span class="pnote">${esc(x.note)}</span>` : ""}</span>${slotsHTML(x.slots, { pad: true, wslots: x.wslots })}</div>
         <div class="chips">${skillChips(x.skills)}</div>
         <div class="acts"><label class="inline"><input type="checkbox" class="mini-switch" data-act="c-enable" ${x.c.enabled !== false ? "checked" : ""}>検索対象</label>
@@ -1818,7 +1875,7 @@ function fixedCharmView() {
       ${sortBar("fcharm", [["no", "標準（データ順）"], ["name", "名前"], ["rarity", "レア度"], ["skillTotal", "スキルLv合計"], ["owned", "所持"]], "no", "asc")}
       <div class="row"><button class="btn sm" data-act="fc-own-all">表示中を所持に</button><button class="btn sm" data-act="fc-own-none">表示中の所持を解除</button></div>
     </div>
-    <div class="list cols" style="margin-top:10px" id="fcharm-list">${fixedCharmRows(arr)}</div>`;
+    <div class="list cols" id="fcharm-list">${fixedCharmRows(arr)}</div>`;
 }
 function fixedCharmRows(arr) {
   const st = S();
@@ -1901,7 +1958,7 @@ function weaponView() {
     <h2><span class="grow">武器（${st.weapons.length}件）</span><button class="btn sm primary" data-act="w-new">＋登録</button></h2>
     <div class="card">${sortBar("weapon", WEAPON_SORTS, "added", "desc")}
 </div>
-    <div class="list cols" style="margin-top:10px">${arr.map((w) => `<div class="item ${w.enabled === false ? "off" : ""}" data-wid="${w.id}">
+    <div class="list cols">${arr.map((w) => `<div class="item ${w.enabled === false ? "off" : ""}" data-wid="${w.id}">
       <div class="ttl"><span class="grow">${esc(w.name)}${regNoHTML(w.no)}${w.note ? ` <span class="pnote">${esc(w.note)}</span>` : ""}</span>${slotsHTML(w.slots, { pad: true })}</div>
       <div class="meta"><span>${esc(w.type || "")}</span>${weaponStatText(w) ? `<span>${esc(weaponStatText(w))}</span>` : ""}</div>
       <div class="acts"><label class="inline"><input type="checkbox" class="mini-switch" data-act="w-enable" ${w.enabled !== false ? "checked" : ""}>検索対象</label>
@@ -2043,7 +2100,7 @@ function wildsWeaponView() {
       ${sortBar("wweapon", [["no", "標準（データ順）"], ["name", "名前"], ["rarity", "レア度"], ["attack", "攻撃力"], ["slotSum", "スロット合計Lv"], ["slotCount", "スロット数"], ["slot3", "Lv3スロット数"], ["skillTotal", "スキルLv合計"], ["owned", "所持"]], "no", "asc")}
       <div class="row"><button class="btn sm" data-act="ww-own-all">表示中を所持に</button><button class="btn sm" data-act="ww-own-none">表示中の所持を解除</button></div>
     </div>
-    <div class="list cols" style="margin-top:10px" id="ww-list">${wildsWeaponRows(wildsWeaponList())}</div>`;
+    <div class="list cols" id="ww-list">${wildsWeaponRows(wildsWeaponList())}</div>`;
 }
 function wildsWeaponRows(arr) {
   const st = S();
@@ -2080,7 +2137,7 @@ function decoView() {
       <div class="row"><button class="btn sm" data-act="deco-unlimited">全て無制限</button><button class="btn sm" data-act="deco-zero">表示中を0個に</button></div>
       <p class="muted small" style="margin:6px 0 0">所持数: 空欄（∞）＝無制限</p>
     </div>
-    <div class="list cols" style="margin-top:10px" id="deco-list">${arr.map((d) => {
+    <div class="list cols" id="deco-list">${arr.map((d) => {
       const c = st.decoCount[d.name];
       return `<div class="item" data-dn="${esc(d.name)}"><div class="ttl">${slotTag(d.size, d.type)}<span class="grow">${esc(d.name)}</span>
         <input type="number" min="0" inputmode="numeric" data-act="deco-count" value="${c == null ? "" : c}" placeholder="∞" aria-label="${esc(d.name)}の所持数（空欄で無制限）" style="width:72px"></div>
@@ -2358,19 +2415,23 @@ function renderMysets() {
   view.innerHTML = `
     <h2>マイセット（${G().short} ${st.mysets.length}件）</h2>
     <div class="card">${sortBar("mysets", [["savedAt", "保存日時"], ["def", "防御力"], ["freeCount", "空きスロット数"], ["freeCap", "空きスロット合計Lv"]], "savedAt", "desc")}</div>
-    <div class="list cols" style="margin-top:10px">${arr.map((x) => {
+    <div class="list cols">${arr.map((x) => {
       const targets = x.targets || Object.fromEntries((x.conds || []).map((c) => [c.skill, lvToPts(c.skill, c.level)]));
-      return `<div class="item" data-sid="${x.id}">
+      return `<div class="item res" data-sid="${x.id}">
         <div class="res-head"><input type="text" class="grow" data-act="set-memo" value="${esc(x.memo || "")}" placeholder="メモ（例: 太刀 火力）">
           <button class="btn sm danger" data-act="set-del">削除</button></div>
         <div class="row" style="margin-top:6px"><button class="btn sm" data-act="set-load-cond">条件を呼び出す</button><button class="btn sm" data-act="set-save-cond">条件を保存</button>${isW() ? "" : '<button class="btn sm" data-act="set-calc">火力</button>'}</div>
-        <div class="muted small" style="margin-top:4px">${new Date(x.savedAt).toLocaleString("ja-JP")} ／ 防御 <b>${x.def}</b> ／ 空き ${freeHTML(x.free, x.freeW)}</div>
+        <div class="stats">
+          <div><span class="sl">防御</span><b>${x.def}</b></div>
+          <div><span class="sl">保存日</span><b>${new Date(x.savedAt).toLocaleDateString("ja-JP")}</b></div>
+          <div><span class="sl">空き</span><span class="sv">${freeHTML(x.free, x.freeW)}</span></div>
+        </div>
+        <div class="chips res-goals">${skillChips(x.skills, { targets, result: true })}</div>
         <table class="pieces">${x.pieces.map((p) => pieceRowHTML({
           part: p.part, tag: itemTag({ kind: p.kind, key: p.key }), name: p.name, no: p.no, note: p.note,
           skills: p.skills, decos: p.decos,
           extra: regStatusHTML(p) + (p.inferred ? '<span class="tag">推定</span>' : "") + (p.cands ? `<span class="pnote">候補 ${p.cands.map((n) => "No." + n).join("・")}</span>` : ""),
-        })).join("")}</table>
-        <div class="chips" style="margin-top:6px">${skillChips(x.skills, { targets, result: true })}</div></div>`;
+        })).join("")}</table></div>`;
     }).join("") || '<p class="muted">未保存</p>'}</div>`;
 }
 
@@ -2440,12 +2501,13 @@ function helpBody(key) {
       </ul>
       <h3>スキル条件</h3>
       <ul>
-        <li><b>＋スキル追加</b>: 発動させたいスキルを選びます。名前の一部・読み（例:「弱特」「こうげき」）でも探せます。選択済み（✓）のスキルをもう一度押すと、選択を外して条件から削除します。</li>
+        <li><b>＋追加</b>: 発動させたいスキルを選びます。名前の一部・読み（例:「弱特」「こうげき」）でも探せます。選択済み（✓）のスキルをもう一度押すと、選択を外して条件から削除します。</li>
         <li><b>スキル名</b>を押すと、そのスキルの<b>スキル内容</b>と<b>スキル詳細</b>（Lvごとの効果）を表示します。スキル選択画面では各行の<b>詳細</b>で表示します。</li>
-        <li><b>並び順＝優先度</b>: 上ほど優先。<b>↑↓</b>で入れ替え、<b>✕</b>で削除。</li>
+        <li><b>並び順＝優先度</b>: 上ほど優先。<b>並べ替え</b>を押すと<b>↑↓</b>で入れ替え、<b>✕</b>で削除できます（<b>すべて削除</b>もここ）。<b>完了</b>で戻ります。</li>
         <li><b>Lv</b>: 必要なスキルLvを選びます。${w ? "シリーズ／グループスキルは発動段階（例: 力自慢Ⅱ＝4部位）を選びます。" : ""}</li>
-        <li><b>必須 ON</b>: 必ず満たす組み合わせだけを表示します。数の制限はありません。</li>
-        <li><b>必須 OFF（希望）</b>: 満たせなくても表示し、優先度の高いスキルから順にできるだけ満たすよう装飾品を割り当てます。</li>
+        <li><b>必須／希望</b>: 押すたびに切り替わります。見出しの横に必須と希望の数が出ます。</li>
+        <li><b>必須</b>: 必ず満たす組み合わせだけを表示します。数の制限はありません。</li>
+        <li><b>希望</b>: 満たせなくても表示し、優先度の高いスキルから順にできるだけ満たすよう装飾品を割り当てます。</li>
       </ul>
       <h3>武器</h3>
       ${w ? `<ul>
@@ -2459,6 +2521,7 @@ function helpBody(key) {
         <li><b>個別の武器</b>: その武器に固定して探します。</li>
       </ul>`}
       <h3>検索対象</h3>
+      <p>今の設定が1行にまとめて出ます。押すと切り替える画面が開きます。</p>
       <dl>
         <dt>未所持の装備も使う</dt><dd>OFFにすると、所持登録した${w ? "防具・武器・固定護石" : "防具"}と、登録した${w ? "アーティア・光るお守り" : "傀異錬成防具・護石"}だけで探します。</dd>
         <dt>${w ? "アーティアを使う" : "傀異錬成防具を使う"}</dt><dd>登録した${w ? "アーティア武器" : "傀異錬成防具"}を候補に入れます。</dd>
@@ -2477,7 +2540,7 @@ function helpBody(key) {
       <ul>
         <li><b>スキルの読み込み</b>: 検索結果やマイセットの<b>火力</b>、または火力画面の<b>マイセットから</b>で、そのスキルと登録武器を読み込みます。<b>＋スキル追加</b>で手で足すこともできます。</li>
         <li><b>武器</b>: 登録武器を選ぶと、登録した性能（攻撃力・会心率・属性・斬れ味）が入ります。その場で数値を変えて試すこともできます（「手入力」になり、登録内容は変わりません）。性能は<b>装備 &gt; 武器</b>で、ゲーム画面の表示値（百竜スキル・傀異錬成込み）を登録します。</li>
-        <li><b>モンスター・部位</b>: 表の行（または下のグラフの棒）を押すと、その部位で計算します。<span style="color:var(--ng);font-weight:800">赤字</span>は肉質45以上（弱点特効が発動）、<span style="color:#1d6fd6;font-weight:800">青字</span>は属性肉質20以上（弱点特効【属性】が発動）です。</li>
+        <li><b>モンスター・部位</b>: 部位ごとの期待値のグラフの棒を押すと、その部位で計算します（上の期待値・最大などが切り替わります）。<b>肉質の表</b>で各部位の肉質を開閉でき、表の行を押しても部位を選べます。表の<span style="color:var(--ng);font-weight:800">赤字</span>は肉質45以上（弱点特効が発動）、<span style="color:#1d6fd6;font-weight:800">青字</span>は属性肉質20以上（弱点特効【属性】が発動）です。</li>
         <li><b>攻撃</b>: 基準はモーション値100の1ヒットです。<b>技を登録</b>で、武器種ごとに技の名前とモーション値を保存できます。肉質（斬・打・弾）は武器種から自動で選びます。</li>
         <li><b>スキルのオンオフ</b>: スイッチで効果を入れたり外したりできます。発動に条件があるスキル（挑戦者など）は、条件を下に表示し、初期はオフです。弱点特効などは部位の肉質から<b>自動</b>で判定します。緑色の名前は、いま効果が乗っているスキルです。</li>
         <li><b>状態の選択</b>: 状態で効果が変わるスキルは、スキル名の下で状態を選びます（伏魔響命=キュリアの数、奮闘=赤ゲージの長さ、連撃=段階、狂竜症【蝕】=感染中／克服後、不屈=回数）。業鎧【修羅】・伏魔響命があるときは、攻撃の区画で<b>疾替えの書</b>（朱／蒼）を選びます。</li>
@@ -2502,7 +2565,8 @@ function helpBody(key) {
     case "results": return `
       <h3>見方</h3>
       <ul>
-        <li>部位ごとに、装備名・その装備のスキル・付ける装飾品が表示されます。${ex(slotTag(2, "A", true))} は空きスロットです。</li>
+        <li>上の枠に防御・会心・空きスロット、その下に発動スキル（条件を満たしたものは緑、満たしていないものは赤で「今/目標」）が出ます。</li>
+        <li>部位ごとに、装備名・その装備のスキル・付ける装飾品が表示されます。${ex(slotTag(2, "A", false, true))} 塗りは装飾品あり、${ex(slotTag(2, "A", true))} 枠は空きスロットです。</li>
         <li><span class="regno">No.3</span> は登録番号です。装備タブの一覧と同じ番号で、どの${w ? "アーティア・光るお守り" : "傀異錬成防具・護石・武器"}が選ばれたか分かります（メモも表示）。</li>
         ${w ? `<li>${ex(slotTag(3, "W"))} 丸は武器用スロット、${ex(slotTag(3, "A"))} 四角は防具用スロットです。武器用の装飾品は武器用スロットにだけ付きます。</li>` : ""}
         <li>スキルの色: <span class="chip ok">緑</span> 条件を達成、<span class="chip ng">赤</span> 未達（希望スキル）。</li>
@@ -2529,8 +2593,9 @@ function helpBody(key) {
     case "armor": return `
       <ul>
         <li>部位を切り替え、名前やスキル名で探せます。</li>
-        <li><b>所持</b>: 持っている防具に付けます。「未所持の装備も使う」をOFFにしたときの候補になります。</li>
-        <li><b>除外</b>: 常に検索に使いません。</li>
+        <li><b>未所持／所持／除外</b>: 防具ごとに1つ選びます。</li>
+        <li><b>所持</b>: 持っている防具。「未所持の装備も使う」をOFFにしたときの候補になります。</li>
+        <li><b>除外</b>: 常に検索に使いません（薄く表示されます）。</li>
         <li><b>表示中を所持に／所持を解除</b>: いま一覧に出ている防具をまとめて切り替えます。</li>
         ${w ? "" : "<li><b>＋傀異錬成</b>: その防具をベースに傀異錬成防具を登録します。</li>"}
         <li>スロット: ${ex(slotTag(3, "A") + '<span class="slot empty">-</span>')} 数字はスロットLv、「-」は空きなしです。</li>
@@ -2787,7 +2852,6 @@ view.addEventListener("change", (e) => {
   if (t.dataset.wslot != null) { update((s) => { s.simOpts.weaponSlots = readSlots(view, "wslot"); }); return; }
   const condEl = t.closest(".cond");
   if (act === "cond-lv") { update((s) => { s.conds[+condEl.dataset.i].level = +t.value; }); return; }
-  if (act === "cond-req") { update((s) => { s.conds[+condEl.dataset.i].required = t.checked; }); rerender(); return; }
   if (act === "weapon-sel") { update((s) => { s.simOpts.weapon = t.value; }); rerender(); return; }
   if (act === "wtype") { update((s) => { s.simOpts.weaponType = t.value; s.simOpts.weapon = "type"; }); rerender(); return; }
   if (act === "ww-type") { update((s) => { s.ui.wwType = t.value; }); renderEquipBody(); return; }
@@ -2805,15 +2869,6 @@ view.addEventListener("change", (e) => {
     if (id === "results") sortState(id).dir = t.value === "priority" ? "asc" : "desc";
     save();
     rerender();
-    return;
-  }
-  if (act === "own" || act === "exclude") {
-    const id = t.closest("[data-id]").dataset.id;
-    update((s) => {
-      const m = act === "own" ? s.ownedArmor : s.excludedArmor;
-      if (t.checked) m[id] = true; else delete m[id];
-    });
-    if (act === "exclude") t.closest(".item").classList.toggle("off", t.checked);
     return;
   }
   if (act === "ww-own") { const id = t.closest("[data-wwid]").dataset.wwid; update((s) => { if (t.checked) s.ownedWeapons[id] = true; else delete s.ownedWeapons[id]; }); return; }
@@ -2863,6 +2918,36 @@ view.addEventListener("click", (e) => {
         onPick(n) { update((s) => { s.conds.push({ skill: n, level: SKILL[n].max, required: true }); }); rerender(); },
         onUnpick(n) { update((s) => { s.conds = s.conds.filter((c) => c.skill !== n); }); rerender(); },
       });
+      break;
+    case "armor-state": {
+      const item = el.closest("[data-id]");
+      const id = item.dataset.id;
+      const v = +el.dataset.v;
+      update((s) => {
+        if (v === 2) { s.excludedArmor[id] = true; delete s.ownedArmor[id]; }
+        else { delete s.excludedArmor[id]; if (v === 1) s.ownedArmor[id] = true; else delete s.ownedArmor[id]; }
+      });
+      // 一覧のスクロール位置を保つため、その行だけ書き換える
+      item.classList.toggle("off", v === 2);
+      item.querySelectorAll("[data-act=armor-state]").forEach((b) => { const on = +b.dataset.v === v; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false"); });
+      const h = view.querySelector("[data-armor-count]");
+      if (h) h.textContent = Object.keys(S().ownedArmor).length;
+      break;
+    }
+    case "c-hz":
+      update((s) => { s.ui.calcHz = !s.ui.calcHz; });
+      renderCalc();
+      break;
+    case "cond-req":
+      update((s) => { const c = s.conds[+condEl.dataset.i]; c.required = !c.required; });
+      rerender();
+      break;
+    case "cond-edit":
+      condEdit = !condEdit;
+      rerender();
+      break;
+    case "opts":
+      openOptsSheet();
       break;
     case "cond-clear":
       if (confirm("スキル条件をすべて削除しますか？")) { update((s) => { s.conds = []; }); rerender(); }
@@ -2921,7 +3006,7 @@ view.addEventListener("click", (e) => {
     case "own-all":
     case "own-none": {
       const arr = armorFilterList();
-      update((s) => { for (const a of arr) { if (act === "own-all") s.ownedArmor[a.id] = true; else delete s.ownedArmor[a.id]; } });
+      update((s) => { for (const a of arr) { if (act === "own-all") { if (!s.excludedArmor[a.id]) s.ownedArmor[a.id] = true; } else delete s.ownedArmor[a.id]; } });
       renderEquipBody();
       break;
     }
