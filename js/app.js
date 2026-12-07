@@ -1352,12 +1352,13 @@ function calcSummaryHTML() {
   const affTxt = `${r.affinity > 0 ? "+" : ""}${Math.round(r.affinity)}%`;
   return `<div class="calc-sum" id="calc-sum">
     <div class="cs-main"><span class="lbl">期待値</span><b>${f1(r.expected)}</b><span class="muted small">${esc(mon.name)}・${esc(part.name)}（${HIT_LABEL[r.hitType]}${r.hitzone}${r.element ? `・${ELEMENT_LABEL[r.element]}${r.eleHitzone}` : ""}）</span></div>
-    <div class="cs-sub">
-      <span>最大 <b>${f1(r.max)}</b></span><span>非会心 ${f1(r.normal)}</span>
-      <span>攻撃力 ${f1(r.attack)}</span><span>会心率 <b>${affTxt}</b></span><span>会心倍率 ×${r.affinity >= 0 ? r.critMul.toFixed(2) : "0.75"}</span>
-      ${r.element ? `<span>${ELEMENT_LABEL[r.element]}属性 ${f1(r.elementValue)}</span>` : ""}
-      <span class="muted">モーション値${opts.mv}</span>
-    </div></div>`;
+    <div class="stats cs-stats">
+      <div><span class="sl">最大</span><b>${f1(r.max)}</b></div>
+      <div><span class="sl">非会心</span><b>${f1(r.normal)}</b></div>
+      <div><span class="sl">会心率</span><b>${affTxt}</b></div>
+      <div><span class="sl">会心倍率</span><b>×${r.affinity >= 0 ? r.critMul.toFixed(2) : "0.75"}</b></div>
+    </div>
+    <div class="cs-sub muted small"><span>攻撃力 ${f1(r.attack)}</span>${r.element ? `<span>${ELEMENT_LABEL[r.element]}属性 ${f1(r.elementValue)}</span>` : ""}<span>モーション値${opts.mv}</span></div></div>`;
 }
 function calcChartHTML() {
   const { c, mon, on, opts } = calcInputs();
@@ -1422,13 +1423,15 @@ function renderCalc() {
   const ele = ELEMENTS.includes(w.element) ? w.element : "";
   view.innerHTML = `
     ${calcSummaryHTML()}
+    ${fsec("モンスター・部位", `
+      ${fld("モンスター", `<select data-act="c-mon">${CALC.monsters.map((m) => `<option value="${m.id}" ${m.id === mon.id ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select>`)}
+      <div class="calc-chart-box">${calcChartHTML()}</div>
+      <button class="btn sm hz-toggle" data-act="c-hz" aria-expanded="${st.ui.calcHz ? "true" : "false"}">肉質の表${st.ui.calcHz ? "を閉じる" : ""}</button>
+      <div class="hz-wrap ${st.ui.calcHz ? "" : "hide"}"><table class="hz"><thead><tr><th>部位</th>${["cut", "blunt", "shot"].map((k) => `<th class="${k === hit ? "cur" : ""}">${HIT_LABEL[k]}</th>`).join("")}${ELEMENTS.map((k) => `<th class="${k === ele ? "cur" : ""}">${ELEMENT_LABEL[k]}</th>`).join("")}</tr></thead>
+        <tbody>${mon.parts.map((p, i) => `<tr data-cpart="${i}" class="${i === c.part ? "sel" : ""}"><th>${esc(p.name)}</th>${["cut", "blunt", "shot"].map((k) => `<td class="${p[k] >= WEAK_RAW ? "weak" : ""}">${p[k]}</td>`).join("")}${ELEMENTS.map((k) => `<td class="${p[k] >= WEAK_ELE ? "weak-e" : ""}">${p[k]}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`)}
     ${fsec("武器", `
       ${fld("登録武器", `<select data-act="c-weapon"><option value="">手入力</option>${st.weapons.map((x) => `<option value="${x.id}" ${c.weaponId === x.id ? "selected" : ""}>No.${x.no} ${esc(x.name)}${x.attack ? "" : "（性能未入力）"}</option>`).join("")}</select>`)}
       <div data-calc-weapon style="margin-top:12px">${weaponStatFields(w, { typeAttr: 'data-act="c-wtype"', calc: true })}</div>`)}
-    ${fsec("モンスター・部位", `
-      ${fld("モンスター", `<select data-act="c-mon">${CALC.monsters.map((m) => `<option value="${m.id}" ${m.id === mon.id ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select>`)}
-      <div class="hz-wrap"><table class="hz"><thead><tr><th>部位</th>${["cut", "blunt", "shot"].map((k) => `<th class="${k === hit ? "cur" : ""}">${HIT_LABEL[k]}</th>`).join("")}${ELEMENTS.map((k) => `<th class="${k === ele ? "cur" : ""}">${ELEMENT_LABEL[k]}</th>`).join("")}</tr></thead>
-        <tbody>${mon.parts.map((p, i) => `<tr data-cpart="${i}" class="${i === c.part ? "sel" : ""}"><th>${esc(p.name)}</th>${["cut", "blunt", "shot"].map((k) => `<td class="${p[k] >= WEAK_RAW ? "weak" : ""}">${p[k]}</td>`).join("")}${ELEMENTS.map((k) => `<td class="${p[k] >= WEAK_ELE ? "weak-e" : ""}">${p[k]}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`)}
     ${fsec("攻撃", `<div class="g2">
         ${fld("肉質", `<select data-act="c-hit">${["cut", "blunt", "shot"].map((k) => `<option value="${k}" ${k === hit ? "selected" : ""}>${HIT_LABEL[k]}${k === (WEAPON_HIT[w.type] || "cut") ? "（標準）" : ""}</option>`).join("")}</select>`)}
         ${fld("モーション値", `<input type="number" inputmode="numeric" min="1" data-act="c-mv" value="${c.mv || 100}">`)}</div>
@@ -1437,7 +1440,7 @@ function renderCalc() {
         ${c.moveId ? '<button class="btn sm icon danger" data-act="c-move-del" aria-label="この技を削除">✕</button>' : ""}</div>`)}`)}
     ${fsec("スキル", `<div id="calc-skills">${calcSkillRowsHTML()}</div>
       <div class="g2" style="margin-top:12px"><button class="btn" data-act="c-sk-add">＋スキル追加</button><button class="btn" data-act="c-from-set">マイセットから</button></div>`)}
-    ${fsec("部位ごとの期待値", calcChartHTML())}`;
+`;
   bindWeaponStatFields(view.querySelector("[data-calc-weapon]"));
 }
 // 数値入力中は画面全体を描き直さず、結果だけ更新する（入力欄のフォーカスを保つ）
@@ -1445,8 +1448,8 @@ function refreshCalc() {
   const sum = document.getElementById("calc-sum");
   if (!sum) return;
   sum.outerHTML = calcSummaryHTML();
-  const ch = document.getElementById("calc-chart");
-  if (ch) ch.parentElement.innerHTML = calcChartHTML();
+  const ch = view.querySelector(".calc-chart-box");
+  if (ch) ch.innerHTML = calcChartHTML();
   const sk = document.getElementById("calc-skills");
   if (sk) sk.innerHTML = calcSkillRowsHTML();
 }
@@ -2533,7 +2536,7 @@ function helpBody(key) {
       <ul>
         <li><b>スキルの読み込み</b>: 検索結果やマイセットの<b>火力</b>、または火力画面の<b>マイセットから</b>で、そのスキルと登録武器を読み込みます。<b>＋スキル追加</b>で手で足すこともできます。</li>
         <li><b>武器</b>: 登録武器を選ぶと、登録した性能（攻撃力・会心率・属性・斬れ味）が入ります。その場で数値を変えて試すこともできます（「手入力」になり、登録内容は変わりません）。性能は<b>装備 &gt; 武器</b>で、ゲーム画面の表示値（百竜スキル・傀異錬成込み）を登録します。</li>
-        <li><b>モンスター・部位</b>: 表の行（または下のグラフの棒）を押すと、その部位で計算します。<span style="color:var(--ng);font-weight:800">赤字</span>は肉質45以上（弱点特効が発動）、<span style="color:#1d6fd6;font-weight:800">青字</span>は属性肉質20以上（弱点特効【属性】が発動）です。</li>
+        <li><b>モンスター・部位</b>: 部位ごとの期待値のグラフの棒を押すと、その部位で計算します（上の期待値・最大などが切り替わります）。<b>肉質の表</b>で各部位の肉質を開閉でき、表の行を押しても部位を選べます。表の<span style="color:var(--ng);font-weight:800">赤字</span>は肉質45以上（弱点特効が発動）、<span style="color:#1d6fd6;font-weight:800">青字</span>は属性肉質20以上（弱点特効【属性】が発動）です。</li>
         <li><b>攻撃</b>: 基準はモーション値100の1ヒットです。<b>技を登録</b>で、武器種ごとに技の名前とモーション値を保存できます。肉質（斬・打・弾）は武器種から自動で選びます。</li>
         <li><b>スキルのオンオフ</b>: スイッチで効果を入れたり外したりできます。発動に条件があるスキル（挑戦者など）は、条件を下に表示し、初期はオフです。弱点特効などは部位の肉質から<b>自動</b>で判定します。緑色の名前は、いま効果が乗っているスキルです。</li>
         <li><b>状態の選択</b>: 状態で効果が変わるスキルは、スキル名の下で状態を選びます（伏魔響命=キュリアの数、奮闘=赤ゲージの長さ、連撃=段階、狂竜症【蝕】=感染中／克服後、不屈=回数）。業鎧【修羅】・伏魔響命があるときは、攻撃の区画で<b>疾替えの書</b>（朱／蒼）を選びます。</li>
@@ -2927,6 +2930,10 @@ view.addEventListener("click", (e) => {
       if (h) h.textContent = Object.keys(S().ownedArmor).length;
       break;
     }
+    case "c-hz":
+      update((s) => { s.ui.calcHz = !s.ui.calcHz; });
+      renderCalc();
+      break;
     case "cond-req":
       update((s) => { const c = s.conds[+condEl.dataset.i]; c.required = !c.required; });
       rerender();

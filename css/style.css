@@ -413,7 +413,9 @@ button.chip.sk::after { inset: -6px -2px; }
 .calc-sum .cs-main { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .calc-sum .cs-main .lbl { font-size: var(--fs-sm); color: var(--ink2); }
 .calc-sum .cs-main b { font-size: var(--fs-xl); line-height: 1.1; color: var(--ink); font-variant-numeric: tabular-nums; }
-.calc-sum .cs-sub { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: var(--fs-sm); margin-top: 2px; }
+.calc-sum .cs-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 6px; }
+.calc-sum .cs-stats > div { padding: 4px 10px; }
+.calc-sum .cs-sub { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 4px; }
 .hz-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-top: 8px; }
 .hz { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .hz th, .hz td { padding: 7px 3px; text-align: center; border-top: 1px solid var(--line); white-space: nowrap; }
@@ -430,14 +432,17 @@ button.chip.sk::after { inset: -6px -2px; }
 .calc-chart { display: flex; flex-direction: column; gap: 4px; }
 .bar-row { display: grid; grid-template-columns: 6.5em minmax(0, 1fr) 3.6em; gap: 8px; align-items: center; border: 0; background: none; padding: 4px 2px; min-height: 32px; text-align: left; cursor: pointer; border-radius: 6px; font: inherit; color: inherit; }
 .bar-row.sel { background: var(--accent-soft); }
+.bar-row.sel .bn, .bar-row.sel .bv { color: var(--accent); font-weight: 700; }
+.calc-chart-box { margin-top: 12px; }
+.hz-toggle { margin-top: 10px; }
 .bar-row .bn { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar-row .bt { display: flex; height: 14px; background: var(--chip); border-radius: 4px; overflow: hidden; }
-.bar-row .br { background: var(--accent); }
+.bar-row .br { background: #64748b; } /* 物理: 中立の灰（白地 4.8:1）。アクセントは押せる物だけ */
 .bar-row .be { background: #3b82f6; }
 .bar-row .bv { font-size: var(--fs-sm); text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
 .legend { display: flex; gap: 12px; font-size: var(--fs-xs); color: var(--ink2); margin-top: 6px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
-.legend i.br { background: var(--accent); }
+.legend i.br { background: #64748b; }
 .legend i.be { background: #3b82f6; }
 .csk { display: grid; grid-template-columns: 40px minmax(0, 1fr) 100px 36px; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
 .csk:first-child { border-top: 0; }
