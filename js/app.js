@@ -1111,11 +1111,6 @@ function affRange(r) {
   return (r._aff = { min: clamp(min), max: clamp(min + sum(t.cond)), weapon: typeof wa === "number" });
 }
 const pct = (v) => (v > 0 ? "+" : "") + v + "%";
-function affHTML(r) {
-  const a = affRange(r);
-  const v = a.min === a.max ? `<b>${pct(a.min)}</b>` : `<b>${pct(a.min)}</b>〜<b>${pct(a.max)}</b>`;
-  return `<span class="muted small">会心${a.weapon ? "" : "(スキル)"} ${v}</span>`;
-}
 function resultKeyFns() {
   const capOf = (arr) => (arr || []).reduce((a, n, k) => a + n * k, 0);
   return {
