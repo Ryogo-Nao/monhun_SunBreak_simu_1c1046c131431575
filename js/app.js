@@ -1,6 +1,6 @@
 import { getState, getGame, setGame, update, save, exportJSON, importJSON, resetAll, uid, setNormalizer, onChange } from "./store.js";
 import { norm, match, matchAny, score, resolveByScore } from "./search.js";
-import { calcHit, skillKind, SKILL_EFFECTS, WEAPON_HIT, HIT_LABEL, ELEMENTS, ELEMENT_LABEL, WEAK_RAW, WEAK_ELE, AMMO_ELEM_MV, SKILL_DESC } from "./calc.js";
+import { calcHit, skillKind, SKILL_EFFECTS, WEAPON_HIT, HIT_LABEL, ELEMENTS, ELEMENT_LABEL, WEAK_RAW, WEAK_ELE, AMMO_ELEM_MV, SKILL_DESC, AUTO_OFF } from "./calc.js";
 
 // ======================================================================
 // ゲームタイトル定義
@@ -1318,7 +1318,7 @@ function openCalcWith(skills, weaponKey, res) {
     const w = id && s.weapons.find((x) => x.id === id);
     if (w) {
       c.weaponId = w.id;
-      c.weapon = { type: w.type, attack: w.attack || c.weapon.attack, affinity: w.affinity || 0, element: w.element || "", elementValue: w.elementValue || 0, sharp: w.sharp || "white" };
+      c.weapon = { type: w.type, attack: w.attack || c.weapon.attack, affinity: w.affinity || 0, element: w.element || "", elementValue: w.elementValue || 0, sharp: w.sharp || "white", ammo: c.weapon.ammo, ammoElement: c.weapon.ammoElement, arrow: c.weapon.arrow };
       c.hitType = "";
     }
   });
@@ -1380,7 +1380,7 @@ function calcSkillRowsHTML() {
     const max = SKILL[x.name]?.max || 7;
     let note = "";
     if (kind === "cond") note = e.cond;
-    else if (kind === "auto") note = x.on ? (r.active.includes(x.name) ? "自動: 発動中" : "自動: この部位では発動しない") : "自動";
+    else if (kind === "auto") note = x.on ? (r.active.includes(x.name) ? "自動: 発動中" : "自動: " + (AUTO_OFF[SKILL_EFFECTS[x.name]?.auto] || "発動しない")) : "自動";
     else if (kind === "unsupported") note = "計算外（数値が不明・資料で食い違う）";
     else if (kind === "other") note = "計算に含めない";
     else if ((e?.element || e?.elements) && !r.active.includes(x.name) && x.on) note = "武器の属性と違うため無効";
@@ -1973,14 +1973,14 @@ function weaponStatFields(w, opt = {}) {
   const ranged = isRangedType(x.type);
   return `<div class="g2">
       ${fld("武器種", `<select ${opt.typeAttr || "data-type"} data-wtype>${SB_WEAPON_TYPES.map((t) => `<option ${t === x.type ? "selected" : ""}>${t}</option>`).join("")}</select>`)}
-      ${fld("斬れ味", `<select data-ws="sharp" ${ranged ? "disabled" : ""}>${ranged ? '<option value="">なし</option>' : SHARP_OPTS.map(([k, l]) => `<option value="${k}" ${(x.sharp || "white") === k ? "selected" : ""}>${l}</option>`).join("")}</select>`)}
+      ${x.type === "弓" && opt.calc ? fld("矢", `<select data-ws="arrow"><option value="" ${!x.arrow ? "selected" : ""}>連射矢</option><option value="other" ${x.arrow ? "selected" : ""}>貫通矢・拡散矢など</option></select>`) : fld("斬れ味", `<select data-ws="sharp" ${ranged ? "disabled" : ""}>${ranged ? '<option value="">なし</option>' : SHARP_OPTS.map(([k, l]) => `<option value="${k}" ${(x.sharp || "white") === k ? "selected" : ""}>${l}</option>`).join("")}</select>`)}
     </div>
     <div class="g2">
       ${fld("攻撃力", `<input type="number" inputmode="numeric" min="0" data-ws="attack" value="${x.attack || ""}" placeholder="例: 200">`)}
       ${fld("会心率", `<select data-ws="affinity">${affOptions(x.affinity)}</select>`)}
     </div>
     ${isBowgunType(x.type) && opt.calc ? `<div class="g2">
-      ${fld("弾", `<select data-ws="ammo"><option value="" ${x.ammo !== "elem" ? "selected" : ""}>通常弾（属性なし）</option><option value="elem" ${x.ammo === "elem" ? "selected" : ""}>属性弾</option></select>`)}
+      ${fld("弾", `<select data-ws="ammo">${[["", "通常弾"], ["phys", "貫通弾・散弾など"], ["elem", "属性弾"]].map(([k, l]) => `<option value="${k}" ${(x.ammo || "") === k ? "selected" : ""}>${l}</option>`).join("")}</select>`)}
       ${fld("弾の属性", `<select data-ws="ammoElement" ${x.ammo === "elem" ? "" : "disabled"}>${ELEM_OPTS.filter(([k]) => ["fire", "water", "thunder", "ice", "dragon"].includes(k)).map(([k, l]) => `<option value="${k}" ${(x.ammoElement || "fire") === k ? "selected" : ""}>${l}</option>`).join("")}</select>`)}
     </div>` : `<div class="g2">
       ${fld("属性", `<select data-ws="element" ${isBowgunType(x.type) ? "disabled" : ""}>${ELEM_OPTS.map(([k, l]) => `<option value="${k}" ${(x.element || "") === k && !isBowgunType(x.type) ? "selected" : ""}>${l}</option>`).join("")}</select>`)}
@@ -2018,8 +2018,9 @@ function readWeaponStats(m) {
   const v = (k) => m.querySelector(`[data-ws="${k}"]`);
   const element = v("element") && !v("element").disabled ? v("element").value : "";
   const ammo = v("ammo") ? { ammo: v("ammo").value, ammoElement: v("ammoElement").value } : {};
+  const arrow = v("arrow") ? { arrow: v("arrow").value } : {};
   return {
-    ...ammo,
+    ...ammo, ...arrow,
     attack: Math.max(0, +v("attack").value || 0),
     affinity: +v("affinity").value || 0,
     element,
@@ -2543,8 +2544,9 @@ function helpBody(key) {
         <li><b>龍気変換</b>: 疾替えの書【朱】のとき、全属性耐性の合計 × 変換率（剣士15%/15%/25%、ガンナー4%/4%/8%）を属性値に加えます。耐性は読み込んだ組み合わせの防具の値で、行の<b>変更</b>で直せます（各耐性は最大50、スキル自身の耐性アップを含む）。</li>
         <li><b>血氣覚醒</b>: 回復量の段階（1段階目・2段階目）を選びます。ボウガンは属性の上昇量が不明なため攻撃力だけ計算します。</li>
         <li><b>チャージマスター</b>: 溜め攻撃のときだけオンにします。倍率が分かっている武器種（片手剣・ランス・ガンランス・大剣・太刀・弓）だけ計算します（概算）。</li>
-        <li>計算しないスキル: 粉塵纏（爆発）、弾・矢の種類や特定の技だけを強化するスキル（通常弾・連射矢強化、速射強化、砲術、高速変形など）、数値が分からないスキル（壁面移動Lv3）。</li>
-        <li><b>ボウガンの弾</b>: <b>通常弾</b>は属性なしです（モーション値は技として登録します）。<b>属性弾</b>を選ぶとモーション値16になり、属性は「弾の属性値40 × 攻撃力/100 × 属性肉質」で計算します（攻略サイトの検証による）。貫通属性弾・速射は含みません。</li>
+        <li>計算しないスキル: 粉塵纏（爆発）、弾・矢の種類や特定の技だけを強化するスキル（速射強化、砲術、高速変形など）、数値が分からないスキル（壁面移動Lv3）。</li>
+        <li><b>弾・矢</b>: ボウガンは<b>弾</b>、弓は<b>矢</b>（斬れ味の欄）で種類を選びます。通常弾・連射矢のときだけ<b>通常弾・連射矢強化</b>（物理ダメージ×1.05/1.1/1.2、攻略サイトの値）が自動で乗ります。</li>
+        <li><b>ボウガンの弾</b>: <b>通常弾</b>・<b>貫通弾・散弾など</b>は属性なしです（モーション値は技として登録します）。<b>属性弾</b>を選ぶとモーション値16になり、属性は「弾の属性値40 × 攻撃力/100 × 属性肉質」で計算します（攻略サイトの検証による）。貫通属性弾・速射は含みません。</li>
       </ul>
       <h3>計算式</h3>
       <ul>
@@ -2779,7 +2781,7 @@ function calcOnInput(t) {
 function calcOnChange(t) {
   const c = calcState();
   const act = t.dataset.act;
-  if (t.matches('select[data-ws="ammo"], select[data-ws="ammoElement"]')) {
+  if (t.matches('select[data-ws="ammo"], select[data-ws="ammoElement"], select[data-ws="arrow"]')) {
     // 弾は武器の性能ではないので、登録武器の選択は外さない
     const keep = c.weaponId;
     calcReadWeapon();
@@ -2794,7 +2796,7 @@ function calcOnChange(t) {
     const w = S().weapons.find((x) => x.id === t.value);
     update(() => {
       c.weaponId = w ? w.id : "";
-      if (w) { c.weapon = { type: w.type, attack: w.attack || 0, affinity: w.affinity || 0, element: w.element || "", elementValue: w.elementValue || 0, sharp: w.sharp || "white" }; c.hitType = ""; c.moveId = ""; c.mv = 100; }
+      if (w) { c.weapon = { type: w.type, attack: w.attack || 0, affinity: w.affinity || 0, element: w.element || "", elementValue: w.elementValue || 0, sharp: w.sharp || "white", ammo: c.weapon.ammo, ammoElement: c.weapon.ammoElement, arrow: c.weapon.arrow }; c.hitType = ""; c.moveId = ""; c.mv = 100; }
     });
     if (w && !w.attack) toast("この武器は性能が未入力です（装備 > 武器で入力）");
     renderCalc(); return true;

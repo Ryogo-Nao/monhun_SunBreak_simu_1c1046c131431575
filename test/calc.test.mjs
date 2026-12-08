@@ -122,7 +122,7 @@ console.log("calc ok");
 {
   const srcSkills = Object.keys(SKILL_EFFECTS).filter((n) => SKILL_EFFECTS[n].src);
   for (const n of srcSkills) assert.equal((SKILL_DESC[n] || []).length, 3, "desc " + n);
-  const fmt = { atk: (v) => "＋" + v, elem: (v) => "＋" + v, aff: (v) => "＋" + v + "%", atkMul: (v) => "×" + v, elemMul: (v) => "×" + v, elemDmg: (v) => "×" + v };
+  const fmt = { atk: (v) => "＋" + v, elem: (v) => "＋" + v, aff: (v) => "＋" + v + "%", atkMul: (v) => "×" + v, rawDmg: (v) => "×" + v, elemMul: (v) => "×" + v, elemDmg: (v) => "×" + v };
   for (const n of srcSkills.filter((x) => x !== "龍気変換")) {
     const e = SKILL_EFFECTS[n];
     for (let lv = 1; lv <= 3; lv++) {
@@ -151,4 +151,23 @@ console.log("calc ok");
   near(calcHit(W, { "心眼": 3 }, P3).normal, calcHit(W, {}, P3).normal, "mind's eye not on soft");
   near(calcHit({ ...W, type: "弓" }, { "心眼": 3 }, P2).normal, calcHit({ ...W, type: "弓" }, {}, P2).normal, "mind's eye not for gunner");
   console.log("calc guard/draw/mind ok");
+}
+
+// 通常弾・連射矢強化: ボウガンの通常弾・弓の連射矢だけ物理×1.05/1.1/1.2
+{
+  const P3 = { cut: 60, blunt: 60, shot: 60, fire: 0, water: 0, thunder: 0, ice: 0, dragon: 0 };
+  const HB = { type: "ヘビィボウガン", attack: 300, affinity: 0, element: "", elementValue: 0 };
+  const BOW = { type: "弓", attack: 300, affinity: 0, element: "fire", elementValue: 20 };
+  const sk = { "通常弾・連射矢強化": 3 };
+  const r = (w) => calcHit(w, {}, P3);
+  const s3 = (w) => calcHit(w, sk, P3);
+  near(s3(HB).normal, r(HB).normal * 1.2, "normal ammo");
+  near(s3({ ...HB, ammo: "phys" }).normal, r({ ...HB, ammo: "phys" }).normal, "pierce ammo");
+  near(s3({ ...HB, ammo: "elem", ammoElement: "fire" }).normal, r({ ...HB, ammo: "elem", ammoElement: "fire" }).normal, "elem ammo");
+  const a = s3(BOW), b = r(BOW);
+  near(a.normal - b.normal, 300 * 60 / 100 * 0.2, "rapid arrow: raw only ×1.2"); // 属性は変わらない
+  assert.ok(a.active.includes("通常弾・連射矢強化"), "rapid arrow active");
+  assert.ok(!s3({ ...BOW, arrow: "other" }).active.includes("通常弾・連射矢強化"), "pierce arrow inactive");
+  assert.ok(!s3(W).active.includes("通常弾・連射矢強化"), "melee inactive");
+  console.log("calc normal shots ok");
 }

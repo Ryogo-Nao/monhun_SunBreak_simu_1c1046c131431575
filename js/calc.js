@@ -74,6 +74,7 @@ export const SKILL_EFFECTS = {
   "抜刀術【技】": { cond: "武器出し攻撃の後", lv: L([10, 20, 40], (v) => ({ aff: v })) },
   "抜刀術【力】": { cond: "武器出し攻撃", lv: L([3, 5, 7], (v) => ({ atk: v })) },
   "心眼": { auto: "hard", lv: L([1.1, 1.15, 1.3], (v) => ({ rawDmg: v })) }, // 肉質45未満の部位への物理ダメージ（剣士）
+  "通常弾・連射矢強化": { auto: "normalShot", src: "攻略サイト", lv: L([1.05, 1.1, 1.2], (v) => ({ rawDmg: v })) }, // 通常弾・連射矢の物理ダメージ
   "龍気活性": { cond: "体力が一定以下", lv: L([1, 1, 1, 1.05, 1.1], (v) => ({ atkMul: v })) },
   // ---- 以下はゲーム内に数値がなく、攻略サイトの検証値を使うスキル（src: 出典の目安） ----
   // stackOpts: 状態の選択肢（[値, 表示]）。fx(Lv, 状態, ctx) で効果を返す
@@ -116,7 +117,15 @@ export const SKILL_EFFECTS = {
 };
 // 効果量がゲーム内に数値で書かれていない火力スキル（計算しない）
 // ゲーム内の説明に数値がないスキルの、Lvごとの数値つき説明（上の効果表と同じ値。スキル詳細の画面で使う）
+// 自動で判定するスキルが発動しないときの理由
+export const AUTO_OFF = { weak: "この部位では発動しない", weakEle: "この部位では発動しない", hard: "この部位では発動しない", dull: "斬れ味が低いときだけ", normalShot: "通常弾・連射矢のときだけ" };
+
 export const SKILL_DESC = {
+  "通常弾・連射矢強化": [
+    "通常弾・連射矢の物理ダメージ×1.05",
+    "通常弾・連射矢の物理ダメージ×1.1",
+    "通常弾・連射矢の物理ダメージ×1.2",
+  ],
   "業鎧【修羅】": [
     "【朱】攻撃力＋15（防御力が減少）\n【蒼】属性値×1.05（耐性値が減少）",
     "【朱】攻撃力＋25（防御力がさらに減少）\n【蒼】属性値×1.1（耐性値がさらに減少）",
@@ -199,7 +208,9 @@ export function calcHit(weapon, skills, part, opts = {}) {
   const hz = part ? part[hitType] ?? 0 : 100;
   const ele = elemAmmo ? weapon.ammoElement : bowgun ? null : ELEMENTS.includes(weapon.element) ? weapon.element : null;
   const ehz = part && ele ? part[ele] ?? 0 : 0;
-  const ctx = { weak: hz >= WEAK_RAW, hard: !ranged && !!part && hz < WEAK_RAW, weakEle: !!ele && ehz >= WEAK_ELE, dull: !!sharp && SHARP.indexOf(sharp) <= SHARP.indexOf("yellow"),
+  // 通常弾（ボウガン: 弾が「通常弾」）・連射矢（弓: 矢が「連射矢」）
+  const normalShot = (bowgun && !weapon.ammo) || (weapon.type === "弓" && !weapon.arrow);
+  const ctx = { normalShot, weak: hz >= WEAK_RAW, hard: !ranged && !!part && hz < WEAK_RAW, weakEle: !!ele && ehz >= WEAK_ELE, dull: !!sharp && SHARP.indexOf(sharp) <= SHARP.indexOf("yellow"),
     weaponType: weapon.type, book: opts.book === "blue" ? "blue" : "red", res: opts.res };
 
   let atkMul = 1, atkAdd = 0, aff = weapon.affinity || 0, crit = BASE_CRIT;
@@ -211,6 +222,7 @@ export function calcHit(weapon, skills, part, opts = {}) {
     if (e.auto === "weak" && !ctx.weak) continue;
     if (e.auto === "weakEle" && !ctx.weakEle) continue;
     if (e.auto === "hard" && !ctx.hard) continue;
+    if (e.auto === "normalShot" && !ctx.normalShot) continue;
     if (e.auto === "dull") {
       if (!sharp) continue;
       const limit = level >= 3 ? "green" : "yellow";
