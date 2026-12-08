@@ -1,6 +1,6 @@
 import { getState, getGame, setGame, update, save, exportJSON, importJSON, resetAll, uid, setNormalizer, onChange } from "./store.js";
 import { norm, match, matchAny, score, resolveByScore } from "./search.js";
-import { calcHit, skillKind, SKILL_EFFECTS, WEAPON_HIT, HIT_LABEL, ELEMENTS, ELEMENT_LABEL, WEAK_RAW, WEAK_ELE, AMMO_ELEM_MV, SKILL_DESC, AUTO_OFF } from "./calc.js";
+import { calcHit, skillKind, SKILL_EFFECTS, WEAPON_HIT, HIT_LABEL, ELEMENTS, ELEMENT_LABEL, WEAK_RAW, WEAK_ELE, AMMO_ELEM_MV, SKILL_DESC, AUTO_OFF, SKILL_UNSUPPORTED } from "./calc.js";
 
 // ======================================================================
 // ゲームタイトル定義
@@ -1081,34 +1081,54 @@ function isOwnedItem(it) {
     (it.kind === "armor" && st.ownedArmor[it.key]) || (it.kind === "weapon" && st.ownedWeapons[it.key]) || (it.kind === "fcharm" && st.ownedCharms[it.key]);
 }
 // ---- 結果の会心率（最低〜最大） ----
-// always: 常に発動するスキル。cond: 条件つきのスキル（弱点・怒り中など。最大にだけ入れる。状態で変わるものは高い方）
+// always: 常に発動するスキル。cond: 条件つきのスキル（[Lvごとの値, 条件]。最大にだけ入れる。状態で変わるものは高い方）
 const AFF_TABLE = {
   sb: {
     always: { "見切り": [5, 10, 15, 20, 25, 30, 40] },
     cond: {
-      "弱点特効": [15, 30, 50], "挑戦者": [3, 5, 7, 10, 15], "攻勢": [0, 10, 20], "力の解放": [10, 20, 30, 40, 50],
-      "渾身": [10, 20, 30], "抜刀術【技】": [10, 20, 40], "奮闘": [10, 15, 20], "狂竜症【蝕】": [20, 25, 25],
+      "弱点特効": [[15, 30, 50], "肉質45以上の部位"], "挑戦者": [[3, 5, 7, 10, 15], "モンスターが怒り中"],
+      "攻勢": [[0, 10, 20], "毒・麻痺・属性やられの相手"], "力の解放": [[10, 20, 30, 40, 50], "発動中"],
+      "渾身": [[10, 20, 30], "スタミナ満タンを維持"], "抜刀術【技】": [[10, 20, 40], "武器出し攻撃の後"],
+      "奮闘": [[10, 15, 20], "赤ゲージ60%以上"], "狂竜症【蝕】": [[20, 25, 25], "克服後"],
     },
   },
   wilds: {
     always: { "見切り": [4, 8, 12, 16, 20] },
     cond: {
-      "弱点特効": [8, 15, 25, 35, 50], "挑戦者": [3, 5, 7, 10, 15], "攻勢": [0, 5, 10, 15, 20], "力の解放": [10, 20, 30, 40, 50],
-      "渾身": [10, 20, 30], "抜刀術【技】": [50, 75, 100], "濡れ刃紋": [7, 14, 21], "無我の境地": [3, 6, 10],
+      "弱点特効": [[8, 15, 25, 35, 50], "弱点の傷口"], "挑戦者": [[3, 5, 7, 10, 15], "モンスターが怒り中"],
+      "攻勢": [[0, 5, 10, 15, 20], "毒・麻痺の相手"], "力の解放": [[10, 20, 30, 40, 50], "発動中"],
+      "渾身": [[10, 20, 30], "スタミナ満タンを維持"], "抜刀術【技】": [[50, 75, 100], "抜刀攻撃"],
+      "濡れ刃紋": [[7, 14, 21], "泡状態"], "無我の境地": [[3, 6, 10], "狂竜ウイルス克服状態"],
     },
   },
 };
-// { min, max, weapon: 武器の会心率を含むか }。武器の会心率は、登録武器（サンブレイク）のときだけ分かる
+// { min, max, weapon: 武器の会心率が分かるか, parts: 内訳 }。値は100%で切らない（内訳で確認できるように）
+// 武器の会心率は、登録武器（サンブレイク）のときだけ分かる
 function affRange(r) {
   if (r._aff) return r._aff;
   const t = AFF_TABLE[isW() ? "wilds" : "sb"];
   const wp = r.pieces.find((p) => p.part === "weapon");
   const wa = wp && last.keyMap[wp.items[0]]?.w?.affinity;
-  const base = typeof wa === "number" ? wa : 0;
-  const sum = (tbl) => Object.entries(tbl).reduce((a, [n, v]) => a + (r.skills[n] ? v[Math.min(r.skills[n], v.length) - 1] : 0), 0);
-  const clamp = (v) => Math.max(-100, Math.min(100, v));
-  const min = base + sum(t.always);
-  return (r._aff = { min: clamp(min), max: clamp(min + sum(t.cond)), weapon: typeof wa === "number" });
+  const known = typeof wa === "number";
+  const at = (v, lv) => v[Math.min(lv, v.length) - 1];
+  const parts = [{ name: "", v: known ? wa : 0 }];
+  for (const [n, v] of Object.entries(t.always)) if (r.skills[n]) parts.push({ name: n, lv: r.skills[n], v: at(v, r.skills[n]) });
+  for (const [n, [v, label]] of Object.entries(t.cond)) if (r.skills[n] && at(v, r.skills[n])) parts.push({ name: n, lv: r.skills[n], v: at(v, r.skills[n]), cond: label });
+  const min = parts.filter((p) => !p.cond).reduce((a, p) => a + p.v, 0);
+  const max = parts.reduce((a, p) => a + p.v, 0);
+  return (r._aff = { min, max, weapon: known, parts });
+}
+// 会心率の内訳シート。parts: [{name(空=武器), lv, v, cond}]
+function affSheet({ parts, weapon = true, total, min, max }) {
+  const row = (p) => `<div class="aff-row"><span class="grow">${p.name ? `<button type="button" class="sk-link" data-skill-info="${esc(p.name)}">${esc(p.name)}</button> ${esc(shortLv(p.name, p.lv))}` : (weapon ? "武器" : '武器 <span class="muted small">不明（0%）</span>')}${p.cond ? `<small class="muted">${esc(p.cond)}</small>` : ""}</span><b>${pct(p.v)}</b></div>`;
+  const tot = (label, v) => `<div class="aff-row aff-tot"><span class="grow">${label}</span><b>${pct(v)}</b></div>`;
+  const cap = (v) => (v > 100 ? `<p class="muted small" style="margin:6px 0 0">100%を超えた分（${v - 100}%）は効果なし</p>` : "");
+  const always = parts.filter((p) => !p.cond), conds = parts.filter((p) => p.cond);
+  const body = total != null
+    ? fsec("発動中", always.map(row).join("") + tot("合計", total) + cap(total))
+    : fsec("常に", always.map(row).join("") + tot("最低", min)) +
+      (conds.length ? fsec("条件つき（すべて発動したとき）", conds.map(row).join("") + tot("最大", max) + cap(max)) : "");
+  openModal({ title: "会心率の内訳", body });
 }
 const pct = (v) => (v > 0 ? "+" : "") + v + "%";
 function resultKeyFns() {
@@ -1245,7 +1265,7 @@ function resultCard(r, targets) {
       <span class="right"></span>${isW() ? "" : `<button class="btn sm" data-act="res-calc" data-i="${r._i}">火力</button>`}<button class="btn sm save" data-act="save-set" data-i="${r._i}">${ICON_STAR}保存</button></div>
     <div class="stats">
       <div><span class="sl">防御</span><b>${r.def}</b></div>
-      <div><span class="sl">会心${a.weapon ? "" : "（スキル）"}</span><b>${aff}</b></div>
+      <button type="button" class="stat-btn" data-act="aff-res" data-i="${r._i}"><span class="sl">会心${a.weapon ? "" : "（スキル）"}</span><b>${aff}</b></button>
       <div><span class="sl">空き</span><span class="sv">${freeHTML(r.free, r.freeW)}</span></div>
     </div>
     <div class="chips res-goals">${skillChips(skills, { targets, result: true })}</div>
@@ -1344,13 +1364,13 @@ const f1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
 function calcSummaryHTML() {
   const { c, mon, part, on, opts } = calcInputs();
   const r = calcHit(c.weapon, on, part, opts);
-  const affTxt = `${r.affinity > 0 ? "+" : ""}${Math.round(r.affinity)}%`;
+  const affTxt = pct(Math.round(r.affinityRaw));
   return `<div class="calc-sum" id="calc-sum">
     <div class="cs-main"><span class="lbl">期待値</span><b>${f1(r.expected)}</b><span class="muted small">${esc(mon.name)}・${esc(part.name)}（${HIT_LABEL[r.hitType]}${r.hitzone}${r.element ? `・${ELEMENT_LABEL[r.element]}${r.eleHitzone}` : ""}）</span></div>
     <div class="stats cs-stats">
       <div><span class="sl">最大</span><b>${f1(r.max)}</b></div>
       <div><span class="sl">非会心</span><b>${f1(r.normal)}</b></div>
-      <div><span class="sl">会心率</span><b>${affTxt}</b></div>
+      <button type="button" class="stat-btn" data-act="aff-calc"><span class="sl">会心率</span><b>${affTxt}</b></button>
       <div><span class="sl">会心倍率</span><b>×${r.affinity >= 0 ? r.critMul.toFixed(2) : "0.75"}</b></div>
     </div>
     <div class="cs-sub muted small"><span>攻撃力 ${f1(r.attack)}</span>${r.element ? `<span>${ELEMENT_LABEL[r.element]}属性 ${f1(r.elementValue)}</span>` : ""}<span>モーション値${opts.mv}</span></div></div>`;
@@ -1381,8 +1401,8 @@ function calcSkillRowsHTML() {
     let note = "";
     if (kind === "cond") note = e.cond;
     else if (kind === "auto") note = x.on ? (r.active.includes(x.name) ? "自動: 発動中" : "自動: " + (AUTO_OFF[SKILL_EFFECTS[x.name]?.auto] || "発動しない")) : "自動";
-    else if (kind === "unsupported") note = "計算外（数値が不明・資料で食い違う）";
-    else if (kind === "other") note = "計算に含めない";
+    else if (kind === "unsupported") note = "計算しない: " + SKILL_UNSUPPORTED[x.name];
+    else if (kind === "other") note = "火力に関係しない";
     else if ((e?.element || e?.elements) && !r.active.includes(x.name) && x.on) note = "武器の属性と違うため無効";
     const live = x.on && r.active.includes(x.name);
     const canToggle = kind !== "unsupported" && kind !== "other";
@@ -1396,7 +1416,7 @@ function calcSkillRowsHTML() {
       ${e?.src ? `<small class="csrc">数値: ${esc(e.src)}</small>` : ""}</div>`;
   }).join("");
   return (rows || '<p class="muted" style="margin:0">スキルなし</p>') +
-    (others ? `<button class="btn sm" data-act="c-other" style="margin-top:8px">${c.showOther ? "計算に含めないスキルを隠す" : `計算に含めないスキル ${others}件を表示`}</button>` : "");
+    (others ? `<button class="btn sm" data-act="c-other" style="margin-top:8px">${c.showOther ? "火力に関係しないスキルを隠す" : `火力に関係しないスキル ${others}件を表示`}</button>` : "");
 }
 function renderCalc() {
   if (isW()) {
@@ -2544,7 +2564,9 @@ function helpBody(key) {
         <li><b>龍気変換</b>: 疾替えの書【朱】のとき、全属性耐性の合計 × 変換率（剣士15%/15%/25%、ガンナー4%/4%/8%）を属性値に加えます。耐性は読み込んだ組み合わせの防具の値で、行の<b>変更</b>で直せます（各耐性は最大50、スキル自身の耐性アップを含む）。</li>
         <li><b>血氣覚醒</b>: 回復量の段階（1段階目・2段階目）を選びます。ボウガンは属性の上昇量が不明なため攻撃力だけ計算します。</li>
         <li><b>チャージマスター</b>: 溜め攻撃のときだけオンにします。倍率が分かっている武器種（片手剣・ランス・ガンランス・大剣・太刀・弓）だけ計算します（概算）。</li>
-        <li>計算しないスキル: 粉塵纏（爆発）、弾・矢の種類や特定の技だけを強化するスキル（速射強化、砲術、高速変形など）、数値が分からないスキル（壁面移動Lv3）。</li>
+        <li><b>火力に関係しないスキル</b>（ガード性能・回避性能など）は初期は隠しています。下のボタンで表示できます。</li>
+        <li><b>計算しない</b>: 火力に関係するけれど計算しないスキル（速射強化・砲術・高速変形など特定の弾や技だけに効くもの、粉塵纏などの爆発、数値が分からない壁面移動）は、理由を添えて表示します。</li>
+        <li><b>会心率</b>: 100%を超えても合計の値を表示します（計算は100%まで）。押すと<b>内訳</b>（武器と各スキルの会心率）が開きます。</li>
         <li><b>弾・矢</b>: ボウガンは<b>弾</b>、弓は<b>矢</b>（斬れ味の欄）で種類を選びます。通常弾・連射矢のときだけ<b>通常弾・連射矢強化</b>（物理ダメージ×1.05/1.1/1.2、攻略サイトの値）が自動で乗ります。</li>
         <li><b>ボウガンの弾</b>: <b>通常弾</b>・<b>貫通弾・散弾など</b>は属性なしです（モーション値は技として登録します）。<b>属性弾</b>を選ぶとモーション値16になり、属性は「弾の属性値40 × 攻撃力/100 × 属性肉質」で計算します（攻略サイトの検証による）。貫通属性弾・速射は含みません。</li>
       </ul>
@@ -2569,7 +2591,7 @@ function helpBody(key) {
         <li>スキルの色: <span class="chip ok">緑</span> 条件を達成、<span class="chip ng">赤</span> 未達（希望スキル）。</li>
         ${w ? "<li>シリーズ／グループスキルは「4pt→力自慢Ⅱ」のようにポイントと発動スキルを表示します。</li>" : ""}
         <li><b>上位の提案</b>: 検索のあと、条件のスキルを1つずつ上のLvにしても（他の条件はそのまま）組めるかを調べ、組めるものを結果の上に表示します。<b>LvNで検索</b>でその条件にして検索し直します。</li>
-        <li><b>会心</b>: その組み合わせの会心率。左が<b>最低</b>（武器＋見切りなど常に発動するスキル）、右が<b>最大</b>（弱点特効・挑戦者・渾身など条件つきのスキルがすべて発動したとき）。登録武器のときは武器の会心率を含みます。武器の会心率が分からないとき（スロット指定・ワイルズ）は「会心(スキル)」としてスキルの分だけ表示します。</li>
+        <li><b>会心</b>: その組み合わせの会心率。左が<b>最低</b>（武器＋見切りなど常に発動するスキル）、右が<b>最大</b>（弱点特効・挑戦者・渾身など条件つきのスキルがすべて発動したとき）。登録武器のときは武器の会心率を含みます。武器の会心率が分からないとき（スロット指定・ワイルズ）は「会心(スキル)」としてスキルの分だけ表示します。100%を超えても合計の値を表示し、押すと<b>内訳</b>（武器・各スキルと発動条件）が開きます。</li>
         <li><b>空きで</b>: その組み合わせの空きスロットに装飾品を足すと、条件のスキルを何Lvまで上げられるかの目安です（スキルごとに別々に見積もり）。</li>
         <li><b>火力</b>: その組み合わせのスキルと武器で、火力タブを開きます。</li>
         <li><b>同等+N</b>: 条件スキルとスロットが同じ装備が他にN件あります。押すと一覧を表示します。</li>
@@ -3108,6 +3130,17 @@ view.addEventListener("click", (e) => {
       update((s) => { const c = s.conds.find((x) => x.skill === name); if (c) c.level = lv; });
       setTab("search");
       runSearch();
+      break;
+    }
+    case "aff-res": {
+      const a = affRange(last.out.results[+el.dataset.i]);
+      affSheet({ parts: a.parts, weapon: a.weapon, min: a.min, max: a.max });
+      break;
+    }
+    case "aff-calc": {
+      const { c, part, on, opts } = calcInputs();
+      const r = calcHit(c.weapon, on, part, opts);
+      affSheet({ parts: r.affParts, total: Math.round(r.affinityRaw) });
       break;
     }
     case "res-calc": {

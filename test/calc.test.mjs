@@ -61,7 +61,9 @@ near(calcHit(W, { "鈍器使い": 1 }, head).attack, 200, "dull off");
 near(calcHit(W, {}, head, { mv: 50 }).normal, 200 * 0.5 * 0.65 * 1.32, "mv");
 assert.equal(skillKind("挑戦者"), "cond");
 assert.equal(skillKind("血氣覚醒"), "cond");
-assert.equal(skillKind("粉塵纏"), "other");
+assert.equal(skillKind("粉塵纏"), "unsupported"); // 火力に関係するが計算しない（表示する）
+assert.equal(skillKind("速射強化"), "unsupported");
+assert.equal(skillKind("ガード性能"), "other");      // 火力に関係しない（初期は隠す）
 assert.equal(skillKind("伏魔響命"), "cond");
 console.log("calc ok");
 
@@ -170,4 +172,14 @@ console.log("calc ok");
   assert.ok(!s3({ ...BOW, arrow: "other" }).active.includes("通常弾・連射矢強化"), "pierce arrow inactive");
   assert.ok(!s3(W).active.includes("通常弾・連射矢強化"), "melee inactive");
   console.log("calc normal shots ok");
+}
+
+// 会心率: 100%を超えても合計（affinityRaw）と内訳を返す。計算は100%まで
+{
+  const Wn = { ...W, affinity: 20 };
+  const r = calcHit(Wn, { "見切り": 7, "弱点特効": 3, "挑戦者": 5 }, head);
+  assert.equal(r.affinityRaw, 20 + 40 + 50 + 15);
+  assert.equal(r.affinity, 100);
+  assert.deepEqual(r.affParts.map((p) => [p.name, p.v]), [["", 20], ["見切り", 40], ["弱点特効", 50], ["挑戦者", 15]]);
+  console.log("calc affinity parts ok");
 }

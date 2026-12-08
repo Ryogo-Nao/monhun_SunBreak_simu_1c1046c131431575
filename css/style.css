@@ -234,6 +234,15 @@ h2 .h-sub { font-weight: 400; margin-left: 4px; }
 .stats > div { padding: 6px 10px; min-width: 0; }
 .stats .sl { display: block; font-size: var(--fs-xs); font-weight: 600; color: var(--ink2); }
 .stats b { display: block; font-size: var(--fs-md); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* 押すと内訳が開く数値（会心率） */
+.stats > .stat-btn { padding: 6px 10px; min-width: 0; border: 0; background: none; font: inherit; line-height: inherit; align-self: start; color: inherit; text-align: left; cursor: pointer; border-radius: var(--r-ctl); }
+.stats > .stat-btn:active { background: var(--line); }
+.stats > .stat-btn b { text-decoration: underline dotted; text-underline-offset: 3px; }
+.aff-row { display: flex; align-items: baseline; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: var(--fs-sm, 14px); }
+.aff-row:first-child { border-top: 0; padding-top: 0; }
+.aff-row small { display: block; margin-top: 2px; }
+.aff-row b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.aff-tot { font-weight: 700; border-top: 2px solid var(--line); }
 .stats .sv { display: block; font-size: var(--fs-sm); line-height: 1.7; font-variant-numeric: tabular-nums; }
 .res-goals { margin-top: 10px; }
 .res .pieces { margin-top: 8px; }
@@ -414,7 +423,7 @@ button.chip.sk::after { inset: -6px -2px; }
 .calc-sum .cs-main .lbl { font-size: var(--fs-sm); color: var(--ink2); }
 .calc-sum .cs-main b { font-size: var(--fs-xl); line-height: 1.1; color: var(--ink); font-variant-numeric: tabular-nums; }
 .calc-sum .cs-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 6px; }
-.calc-sum .cs-stats > div { padding: 4px 10px; }
+.calc-sum .cs-stats > div, .calc-sum .cs-stats > .stat-btn { padding: 4px 10px; }
 .calc-sum .cs-sub { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 4px; }
 .hz-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-top: 8px; }
 .hz { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }

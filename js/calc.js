@@ -173,12 +173,24 @@ export const SKILL_DESC = {
   ],
 };
 
-export const SKILL_UNSUPPORTED = []; // いまは計算しないスキルはない（数値が見つからないスキルが出たらここに入れる）
+// 火力に関係するが計算しないスキル（スキル名 → 理由）。火力画面では隠さずに「計算しない」と表示する。
+// ここにもスキル効果表にもないスキルは「火力に関係しないスキル」として初期は隠す
+export const SKILL_UNSUPPORTED = {
+  "速射強化": "速射の弾だけに効く",
+  "貫通弾・貫通矢強化": "貫通弾・貫通矢だけに効く",
+  "散弾・拡散矢強化": "散弾・拡散矢だけに効く",
+  "特殊射撃強化": "特殊弾・竜の一矢だけに効く",
+  "砲術": "砲撃・竜撃砲などだけに効く",
+  "高速変形": "変形攻撃だけに効く",
+  "壁面移動": "Lv3の攻撃力アップの数値が不明",
+  "粉塵纏": "爆発のダメージ",
+  "鬼火纏": "鬼火爆発のダメージ",
+};
 
 export function skillKind(name) {
   const e = SKILL_EFFECTS[name];
   if (e) return e.cond ? "cond" : e.auto ? "auto" : "always";
-  return SKILL_UNSUPPORTED.includes(name) ? "unsupported" : "other";
+  return name in SKILL_UNSUPPORTED ? "unsupported" : "other";
 }
 
 // 風雷合一 Lv4/5: 他の防具スキルのレベル +1/+2（各スキルの最大Lvまで）
@@ -214,6 +226,7 @@ export function calcHit(weapon, skills, part, opts = {}) {
     weaponType: weapon.type, book: opts.book === "blue" ? "blue" : "red", res: opts.res };
 
   let atkMul = 1, atkAdd = 0, aff = weapon.affinity || 0, crit = BASE_CRIT;
+  const affParts = [{ name: "", v: weapon.affinity || 0 }]; // 会心率の内訳（name 空 = 武器）
   let elemMul = 1, elemAdd = 0, elemCrit = 1, elemDmg = 1, dmg = 1, rawDmg = 1;
   const active = []; // 実際に効果が乗ったスキル
   for (const [name, level] of Object.entries(lv)) {
@@ -238,7 +251,7 @@ export function calcHit(weapon, skills, part, opts = {}) {
     if (!f) continue;
     if (f.atk) atkAdd += f.atk;
     if (f.atkMul) atkMul *= f.atkMul;
-    if (f.aff) aff += f.aff;
+    if (f.aff) { aff += f.aff; affParts.push({ name, lv: level, v: f.aff }); }
     if (f.crit) crit = Math.max(crit, f.crit);
     if (f.elem && ele) elemAdd += f.elem;
     if (f.elemMul && ele) elemMul *= f.elemMul;
@@ -263,7 +276,7 @@ export function calcHit(weapon, skills, part, opts = {}) {
   const expected = { raw: rawBase * (1 - p) + rawBase * cm * p, ele: eleBase * (1 - p) + eleBase * ecm * p };
   const sum = (o) => o.raw + o.ele;
   return {
-    attack, affinity, critMul: crit, elementValue, element: ele, hitType, hitzone: hz, eleHitzone: ehz, sharp,
+    attack, affinity, affinityRaw: aff, affParts, critMul: crit, elementValue, element: ele, hitType, hitzone: hz, eleHitzone: ehz, sharp,
     weak: ctx.weak, weakEle: ctx.weakEle,
     normal: sum(normal), crit: sum(critHit), expected: sum(expected),
     parts: { normal, crit: critHit, expected },
