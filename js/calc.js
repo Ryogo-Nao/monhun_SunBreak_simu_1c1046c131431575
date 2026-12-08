@@ -31,7 +31,7 @@ export const isRanged = (type) => WEAPON_HIT[type] === "shot";
 
 // ---- スキル効果表（サンブレイク）。cond: 条件付き（初期オフ）、auto: 計算で自動判定 ----
 // atk: 攻撃力加算 / atkMul: 攻撃力倍率 / aff: 会心率 / crit: 会心倍率 / elem: 属性値加算 / elemMul: 属性値倍率
-// elemCrit: 属性会心倍率 / elemDmg: 属性ダメージ倍率 / dmg: 威力（物理・属性とも）倍率
+// elemCrit: 属性会心倍率 / elemDmg: 属性ダメージ倍率 / dmg: 威力（物理・属性とも）倍率 / rawDmg: 物理ダメージ倍率
 const L = (arr, f) => arr.map(f);
 const ELEM_BOOST = [{ elem: 2 }, { elem: 3 }, { elemMul: 1.05, elem: 4 }, { elemMul: 1.1, elem: 4 }, { elemMul: 1.2, elem: 4 }];
 export const SKILL_EFFECTS = {
@@ -70,6 +70,10 @@ export const SKILL_EFFECTS = {
   "闇討ち": { cond: "背後から攻撃", lv: L([1.05, 1.1, 1.2], (v) => ({ dmg: v })) },
   "蓄積時攻撃強化": { cond: "状態異常が蓄積した攻撃", lv: L([1.1, 1.15, 1.2], (v) => ({ dmg: v })) },
   "災禍転福": { cond: "状態異常を解除した後", lv: [{ atk: 12, elem: 2 }, { atk: 15, elem: 3 }, { atk: 18, elem: 4 }] },
+  "攻めの守勢": { cond: "ジャストガードの後", lv: L([1.05, 1.1, 1.15], (v) => ({ atkMul: v })) },
+  "抜刀術【技】": { cond: "武器出し攻撃の後", lv: L([10, 20, 40], (v) => ({ aff: v })) },
+  "抜刀術【力】": { cond: "武器出し攻撃", lv: L([3, 5, 7], (v) => ({ atk: v })) },
+  "心眼": { auto: "hard", lv: L([1.1, 1.15, 1.3], (v) => ({ rawDmg: v })) }, // 肉質45未満の部位への物理ダメージ（剣士）
   "龍気活性": { cond: "体力が一定以下", lv: L([1, 1, 1, 1.05, 1.1], (v) => ({ atkMul: v })) },
   // ---- 以下はゲーム内に数値がなく、攻略サイトの検証値を使うスキル（src: 出典の目安） ----
   // stackOpts: 状態の選択肢（[値, 表示]）。fx(Lv, 状態, ctx) で効果を返す
@@ -195,17 +199,18 @@ export function calcHit(weapon, skills, part, opts = {}) {
   const hz = part ? part[hitType] ?? 0 : 100;
   const ele = elemAmmo ? weapon.ammoElement : bowgun ? null : ELEMENTS.includes(weapon.element) ? weapon.element : null;
   const ehz = part && ele ? part[ele] ?? 0 : 0;
-  const ctx = { weak: hz >= WEAK_RAW, weakEle: !!ele && ehz >= WEAK_ELE, dull: !!sharp && SHARP.indexOf(sharp) <= SHARP.indexOf("yellow"),
+  const ctx = { weak: hz >= WEAK_RAW, hard: !ranged && !!part && hz < WEAK_RAW, weakEle: !!ele && ehz >= WEAK_ELE, dull: !!sharp && SHARP.indexOf(sharp) <= SHARP.indexOf("yellow"),
     weaponType: weapon.type, book: opts.book === "blue" ? "blue" : "red", res: opts.res };
 
   let atkMul = 1, atkAdd = 0, aff = weapon.affinity || 0, crit = BASE_CRIT;
-  let elemMul = 1, elemAdd = 0, elemCrit = 1, elemDmg = 1, dmg = 1;
+  let elemMul = 1, elemAdd = 0, elemCrit = 1, elemDmg = 1, dmg = 1, rawDmg = 1;
   const active = []; // 実際に効果が乗ったスキル
   for (const [name, level] of Object.entries(lv)) {
     const e = SKILL_EFFECTS[name];
     if (!e || !level) continue;
     if (e.auto === "weak" && !ctx.weak) continue;
     if (e.auto === "weakEle" && !ctx.weakEle) continue;
+    if (e.auto === "hard" && !ctx.hard) continue;
     if (e.auto === "dull") {
       if (!sharp) continue;
       const limit = level >= 3 ? "green" : "yellow";
@@ -228,6 +233,7 @@ export function calcHit(weapon, skills, part, opts = {}) {
     if (f.elemCrit && ele) elemCrit = Math.max(elemCrit, f.elemCrit);
     if (f.elemDmg && ele) elemDmg *= f.elemDmg;
     if (f.dmg) dmg *= f.dmg;
+    if (f.rawDmg) rawDmg *= f.rawDmg;
     active.push(name);
   }
   const attack = (weapon.attack || 0) * atkMul + atkAdd;
@@ -237,7 +243,7 @@ export function calcHit(weapon, skills, part, opts = {}) {
   const p = Math.abs(affinity) / 100;
   const cm = affinity >= 0 ? crit : NEG_CRIT;            // 会心（またはマイナス会心）時の物理倍率
   const ecm = affinity >= 0 ? elemCrit : 1;               // 属性会心は正の会心時のみ
-  const rawBase = attack * mv / 100 * hz / 100 * (sharp ? SHARP_RAW[sharp] : 1) * dmg;
+  const rawBase = attack * mv / 100 * hz / 100 * (sharp ? SHARP_RAW[sharp] : 1) * dmg * rawDmg;
   const ammoScale = elemAmmo ? attack / 100 : 1; // 属性弾の属性は攻撃力に比例
   const eleBase = ele ? elementValue * ammoScale * ehz / 100 * (sharp ? SHARP_ELE[sharp] : 1) * elemDmg * dmg : 0;
   const normal = { raw: rawBase, ele: eleBase };

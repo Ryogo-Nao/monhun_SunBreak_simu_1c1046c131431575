@@ -138,3 +138,17 @@ console.log("calc ok");
   }
   console.log("calc desc ok");
 }
+
+// 攻めの守勢・抜刀術・心眼
+{
+  const P2 = { cut: 30, blunt: 30, shot: 30, fire: 0, water: 0, thunder: 0, ice: 0, dragon: 0 };
+  const P3 = { cut: 60, blunt: 60, shot: 60, fire: 0, water: 0, thunder: 0, ice: 0, dragon: 0 };
+  near(calcHit(W, { "攻めの守勢": 3 }, P3).attack, 200 * 1.15, "offensive guard");
+  near(calcHit(W, { "抜刀術【技】": 3 }, P3).affinity, 40, "critical draw");
+  near(calcHit(W, { "抜刀術【力】": 2 }, P3).attack, 205, "punishing draw");
+  const base = calcHit(W, {}, P2).normal;
+  near(calcHit(W, { "心眼": 3 }, P2).normal, base * 1.3, "mind's eye hard");
+  near(calcHit(W, { "心眼": 3 }, P3).normal, calcHit(W, {}, P3).normal, "mind's eye not on soft");
+  near(calcHit({ ...W, type: "弓" }, { "心眼": 3 }, P2).normal, calcHit({ ...W, type: "弓" }, {}, P2).normal, "mind's eye not for gunner");
+  console.log("calc guard/draw/mind ok");
+}

@@ -1,5 +1,5 @@
 // オフライン対応: ネットワーク優先、失敗時にキャッシュを使う
-const CACHE = "mhrsb-sim-v21";
+const CACHE = "mhrsb-sim-v22";
 const ASSETS = ["./", "index.html", "css/style.css", "js/app.js", "js/store.js", "js/solver.js", "js/worker.js", "js/search.js", "data/wilds/master.json", "data/master.json", "data/calc_sb.json", "js/calc.js", "manifest.webmanifest", "icons/favicon-32.png", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
