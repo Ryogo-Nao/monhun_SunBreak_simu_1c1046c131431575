@@ -1210,13 +1210,7 @@ function renderResults() {
     return;
   }
   const { out } = last;
-  out.results.forEach((r, i) => (r._i = i));
-  const st = sortState("results", "priority", "asc");
   const filter = S().ui.resFilter || "";
-  let list = out.results;
-  if (filter) list = list.filter((r) => matchAny([...r.pieces.flatMap((p) => p.items.flatMap((k) => { const it = last.keyMap[k]; return it ? [it.name, it.note, it.no ? "No." + it.no : ""] : []; })), ...Object.keys(r.skills)], filter));
-  list = sorted(list, st.key, st.dir, resultKeyFns());
-  const shown = list.slice(0, resultShown);
   view.innerHTML = `
     <h2><span class="grow">検索結果 ${out.results.length.toLocaleString()}件</span><span class="muted small">${(out.stats.ms / 1000).toFixed(2)}秒</span>
       <button class="btn sm" data-act="res-save-cond">条件を保存</button></h2>
@@ -1228,10 +1222,22 @@ function renderResults() {
       ${sortBar("results", RESULT_SORTS(), "priority", "asc")}
       <input type="search" placeholder="絞り込み" data-act="res-filter" value="${esc(filter)}" style="width:100%">
     </div>
-    <div class="list cols">${shown.map((r) => resultCard(r, last.targets)).join("")}</div>
-    ${list.length > resultShown ? `<button class="btn block" style="margin-top:10px" data-act="more">さらに表示（残り ${(list.length - resultShown).toLocaleString()}件）</button>` : ""}
+    <div id="res-list">${resListHTML()}</div>
   `;
   view.insertAdjacentHTML("afterbegin", searchSegHTML());
+}
+// 検索結果の一覧（絞り込みへの入力では、ここだけを書き換える）
+function resListHTML() {
+  const { out } = last;
+  out.results.forEach((r, i) => (r._i = i));
+  const st = sortState("results", "priority", "asc");
+  const filter = S().ui.resFilter || "";
+  let list = out.results;
+  if (filter) list = list.filter((r) => matchAny([...r.pieces.flatMap((p) => p.items.flatMap((k) => { const it = last.keyMap[k]; return it ? [it.name, it.note, it.no ? "No." + it.no : ""] : []; })), ...Object.keys(r.skills)], filter));
+  list = sorted(list, st.key, st.dir, resultKeyFns());
+  const shown = list.slice(0, resultShown);
+  return `<div class="list cols">${shown.map((r) => resultCard(r, last.targets)).join("")}</div>
+    ${list.length > resultShown ? `<button class="btn block" style="margin-top:10px" data-act="more">さらに表示（残り ${(list.length - resultShown).toLocaleString()}件）</button>` : (filter && out.results.length && !list.length ? '<p class="muted">該当なし</p>' : "")}`;
 }
 
 function itemTag(it) {
@@ -1843,10 +1849,6 @@ const CHARM_SORTS = () => [["added", "登録順"], ["skill1", "第1スキル名"
 function charmView() {
   const st = S();
   if (isW() && (st.ui.charmSeg || "shining") === "fixed") return fixedCharmView();
-  const ss = sortState("charm", "added", "desc");
-  let arr = st.charms.map(charmItem);
-  if (st.ui.charmQ) arr = arr.filter((x) => matchAny([...Object.keys(x.skills), x.c.note], st.ui.charmQ));
-  arr = sorted(arr, ss.key, ss.dir, charmKeyFns);
   return `
     ${isW() ? charmSeg() : ""}
     <h2><span class="grow">${isW() ? "光るお守り" : "護石"}（${st.charms.length}件）</span>
@@ -1856,11 +1858,20 @@ function charmView() {
       <input type="search" placeholder="スキル名" data-act="charm-q" value="${esc(st.ui.charmQ || "")}" style="width:100%">
       ${sortBar("charm", CHARM_SORTS(), "added", "desc")}
     </div>
-    <div class="list cols" id="charm-list">${arr.map((x) => `<div class="item ${x.c.enabled === false ? "off" : ""}" data-cid="${x.c.id}">
+    <div class="list cols" id="charm-list">${charmListHTML()}</div>`;
+}
+// 護石の一覧（検索ボックスへの入力では、ここだけを書き換える）
+function charmListHTML() {
+  const st = S();
+  const ss = sortState("charm", "added", "desc");
+  let arr = st.charms.map(charmItem);
+  if (st.ui.charmQ) arr = arr.filter((x) => matchAny([...Object.keys(x.skills), x.c.note], st.ui.charmQ));
+  arr = sorted(arr, ss.key, ss.dir, charmKeyFns);
+  return `${arr.map((x) => `<div class="item ${x.c.enabled === false ? "off" : ""}" data-cid="${x.c.id}">
         <div class="ttl"><span class="grow">${esc(x.name)}${regNoHTML(x.no)}${x.note ? ` <span class="pnote">${esc(x.note)}</span>` : ""}</span>${slotsHTML(x.slots, { pad: true, wslots: x.wslots })}</div>
         <div class="chips">${skillChips(x.skills)}</div>
         <div class="acts"><label class="inline"><input type="checkbox" class="mini-switch" data-act="c-enable" ${x.c.enabled !== false ? "checked" : ""}>検索対象</label>
-        <span class="right"></span><button class="btn sm" data-act="c-edit">編集</button><button class="btn sm danger" data-act="c-del">削除</button></div></div>`).join("") || `<p class="muted">未登録</p>`}</div>`;
+        <span class="right"></span><button class="btn sm" data-act="c-edit">編集</button><button class="btn sm danger" data-act="c-del">削除</button></div></div>`).join("") || `<p class="muted">${st.charms.length ? "該当なし" : "未登録"}</p>`}`;
 }
 function charmSeg() {
   const seg = S().ui.charmSeg || "shining";
@@ -2136,12 +2147,6 @@ const decoKeyFns = {
 };
 function decoView() {
   const st = S();
-  const ss = sortState("deco", "skill", "asc");
-  let arr = M.decos;
-  if (st.ui.decoQ) arr = arr.filter((d) => matchAny([d.name, ...Object.keys(d.skills)], st.ui.decoQ));
-  if (st.ui.decoSize) arr = arr.filter((d) => d.size === st.ui.decoSize);
-  if (isW() && st.ui.decoType) arr = arr.filter((d) => d.type === st.ui.decoType);
-  arr = sorted(arr, ss.key, ss.dir, decoKeyFns);
   const sizes = Array.from({ length: G().slotMax }, (_, i) => i + 1);
   return `
     <h2><span class="grow">装飾品（${M.decos.length}種）</span></h2>
@@ -2153,12 +2158,23 @@ function decoView() {
       <div class="row"><button class="btn sm" data-act="deco-unlimited">全て無制限</button><button class="btn sm" data-act="deco-zero">表示中を0個に</button></div>
       <p class="muted small" style="margin:6px 0 0">所持数: 空欄（∞）＝無制限</p>
     </div>
-    <div class="list cols" id="deco-list">${arr.map((d) => {
+    <div class="list cols" id="deco-list">${decoListHTML()}</div>`;
+}
+// 装飾品の一覧（検索ボックスへの入力では、ここだけを書き換える）
+function decoListHTML() {
+  const st = S();
+  const ss = sortState("deco", "skill", "asc");
+  let arr = M.decos;
+  if (st.ui.decoQ) arr = arr.filter((d) => matchAny([d.name, ...Object.keys(d.skills)], st.ui.decoQ));
+  if (st.ui.decoSize) arr = arr.filter((d) => d.size === st.ui.decoSize);
+  if (isW() && st.ui.decoType) arr = arr.filter((d) => d.type === st.ui.decoType);
+  arr = sorted(arr, ss.key, ss.dir, decoKeyFns);
+  return `${arr.map((d) => {
       const c = st.decoCount[d.name];
       return `<div class="item" data-dn="${esc(d.name)}"><div class="ttl">${slotTag(d.size, d.type)}<span class="grow">${esc(d.name)}</span>
         <input type="number" min="0" inputmode="numeric" data-act="deco-count" value="${c == null ? "" : c}" placeholder="∞" aria-label="${esc(d.name)}の所持数（空欄で無制限）" style="width:72px"></div>
         <div class="meta">${isW() ? `<span class="tag">${d.type === "W" ? "武器用" : "防具用"}</span>` : ""}${Object.entries(d.skills).map(([k, v]) => `${esc(k)} +${v}`).join(" ／ ")}</div></div>`;
-    }).join("")}</div>`;
+    }).join("")}`;
 }
 
 // ---- 名前のあいまい解決（インポート用） ----
@@ -2782,10 +2798,6 @@ function debounced(fn) {
   clearTimeout(qTimer);
   qTimer = setTimeout(fn, 180);
 }
-function refocus(act, pos) {
-  const el = view.querySelector(`[data-act="${act}"]`);
-  if (el) { el.focus(); el.setSelectionRange(pos, pos); }
-}
 
 // ---- 火力画面の操作 ----
 function calcOnInput(t) {
@@ -2848,13 +2860,13 @@ view.addEventListener("input", (e) => {
   const t = e.target;
   if (tab === "calc" && calcOnInput(t)) return;
   const act = t.dataset.act;
-  const pos = t.selectionStart;
   if (act === "armor-q") { S().ui.armorQ = t.value; save(); debounced(() => { document.getElementById("armor-list").innerHTML = armorRows(armorFilterList()); }); }
   else if (act === "ww-q") { S().ui.wwQ = t.value; save(); debounced(() => { document.getElementById("ww-list").innerHTML = wildsWeaponRows(wildsWeaponList()); }); }
   else if (act === "fcharm-q") { S().ui.fcharmQ = t.value; save(); debounced(() => { document.getElementById("fcharm-list").innerHTML = fixedCharmRows(fixedCharmList()); }); }
-  else if (act === "res-filter") { S().ui.resFilter = t.value; debounced(() => { resultShown = 30; renderResults(); refocus(act, pos); }); }
-  else if (act === "charm-q") { S().ui.charmQ = t.value; debounced(() => { renderEquipBody(); refocus(act, pos); }); }
-  else if (act === "deco-q") { S().ui.decoQ = t.value; debounced(() => { renderEquipBody(); refocus(act, pos); }); }
+  // 検索ボックスは作り直さず、下の一覧だけを書き換える（作り直すと、iPhoneでは日本語入力が途切れ、キーボードも閉じてしまう）
+  else if (act === "res-filter") { S().ui.resFilter = t.value; debounced(() => { resultShown = 30; const el = document.getElementById("res-list"); if (el) el.innerHTML = resListHTML(); }); }
+  else if (act === "charm-q") { S().ui.charmQ = t.value; debounced(() => { const el = document.getElementById("charm-list"); if (el) el.innerHTML = charmListHTML(); }); }
+  else if (act === "deco-q") { S().ui.decoQ = t.value; debounced(() => { const el = document.getElementById("deco-list"); if (el) el.innerHTML = decoListHTML(); }); }
   else if (act === "set-memo") {
     const id = t.closest("[data-sid]").dataset.sid;
     const s = S().mysets.find((x) => x.id === id);
