@@ -1,5 +1,6 @@
 import { getState, getGame, setGame, update, save, exportJSON, importJSON, resetAll, uid, setNormalizer, onChange } from "./store.js";
 import { norm, match, matchAny, score, resolveByScore } from "./search.js";
+import "./swipe.js"; // 左スワイプで削除（data-swipe / data-swipe-del）
 import { calcHit, skillKind, SKILL_EFFECTS, WEAPON_HIT, HIT_LABEL, ELEMENTS, ELEMENT_LABEL, WEAK_RAW, WEAK_ELE, AMMO_ELEM_MV, SKILL_DESC, AUTO_OFF, SKILL_UNSUPPORTED } from "./calc.js";
 
 // ======================================================================
@@ -811,10 +812,11 @@ function renderSearch() {
     const ctl = condEdit
       ? `<button class="btn icon" data-act="cond-up" ${i === 0 ? "disabled" : ""} aria-label="${esc(c.skill)}の優先度を上げる">↑</button>
         <button class="btn icon" data-act="cond-down" ${i === conds.length - 1 ? "disabled" : ""} aria-label="${esc(c.skill)}の優先度を下げる">↓</button>
-        <button class="btn icon danger" data-act="cond-del" aria-label="${esc(c.skill)}を削除">✕</button>`
+        <button class="btn icon danger" data-act="cond-del" data-swipe-del aria-label="${esc(c.skill)}を削除">✕</button>`
       : `<select class="lv-sel" data-act="cond-lv" aria-label="${esc(c.skill)}のLv">${lvOptions(max, c.level, (v) => condLvLabel(c.skill, v))}</select>
-        <button type="button" class="req-chip ${c.required ? "on" : ""}" data-act="cond-req" aria-pressed="${c.required ? "true" : "false"}" aria-label="${esc(c.skill)}: ${c.required ? "必須" : "希望"}（押すと切り替え）">${c.required ? "必須" : "希望"}</button>`;
-    return `<div class="cond ${c.required ? "req" : ""}" data-i="${i}">
+        <button type="button" class="req-chip ${c.required ? "on" : ""}" data-act="cond-req" aria-pressed="${c.required ? "true" : "false"}" aria-label="${esc(c.skill)}: ${c.required ? "必須" : "希望"}（押すと切り替え）">${c.required ? "必須" : "希望"}</button>
+        <button hidden data-act="cond-del" data-swipe-del aria-label="${esc(c.skill)}を削除"></button>`;
+    return `<div class="cond ${c.required ? "req" : ""}" data-i="${i}" data-swipe>
       <span class="pri" title="優先度">${i + 1}</span>
       <button type="button" class="nm sk-link" data-skill-info="${esc(c.skill)}">${esc(c.skill)}</button>
       <span class="ctl">${ctl}</span></div>`;
@@ -1339,6 +1341,7 @@ function openCalcWith(skills, weaponKey, res) {
   update((s) => {
     const c = calcState();
     c.skills = calcSkillsFrom(skills);
+    c.showOther = false; // 読み込み直したら「非火力」は閉じる
     if (Array.isArray(res)) c.res = res.slice(0, 5);
     const id = (weaponKey || "").startsWith("w:") ? weaponKey.slice(2) : "";
     const w = id && s.weapons.find((x) => x.id === id);
@@ -1399,30 +1402,35 @@ function calcSkillRowsHTML() {
   const { c, part, on, opts } = calcInputs();
   const r = calcHit(c.weapon, on, part, opts);
   const list = c.skills.map((x, i) => ({ x, i, kind: skillKind(x.name) }));
-  const shown = list.filter((y) => y.kind !== "other" || c.showOther);
-  const others = list.filter((y) => y.kind === "other").length;
-  const rows = shown.map(({ x, i, kind }) => {
+  const main = list.filter((y) => y.kind !== "other");
+  const others = list.filter((y) => y.kind === "other");
+  const rowHTML = ({ x, i, kind }) => {
     const e = SKILL_EFFECTS[x.name];
     const max = SKILL[x.name]?.max || 7;
     let note = "";
     if (kind === "cond") note = e.cond;
     else if (kind === "auto") note = x.on ? (r.active.includes(x.name) ? "自動: 発動中" : "自動: " + (AUTO_OFF[SKILL_EFFECTS[x.name]?.auto] || "発動しない")) : "自動";
     else if (kind === "unsupported") note = "計算しない: " + SKILL_UNSUPPORTED[x.name];
-    else if (kind === "other") note = "火力に関係しない";
     else if ((e?.element || e?.elements) && !r.active.includes(x.name) && x.on) note = "武器の属性と違うため無効";
     const live = x.on && r.active.includes(x.name);
     const canToggle = kind !== "unsupported" && kind !== "other";
-    return `<div class="csk ${live ? "live" : ""}" data-csk="${i}">
+    return `<div class="csk ${live ? "live" : ""}" data-csk="${i}" data-swipe>
       <input type="checkbox" class="mini-switch" data-act="c-sk-on" ${x.on && canToggle ? "checked" : ""} ${canToggle ? "" : "disabled"} aria-label="${esc(x.name)}を有効にする">
       <span class="cn"><button type="button" class="sk-link" data-skill-info="${esc(x.name)}">${esc(x.name)}</button>${note ? `<small>${esc(note)}</small>` : ""}</span>
       <select data-act="c-sk-lv" aria-label="${esc(x.name)}のLv">${lvOptions(max, x.lv)}</select>
-      <button class="btn sm icon danger" data-act="c-sk-del" aria-label="${esc(x.name)}を外す">✕</button>
+      <button class="btn sm icon danger" data-act="c-sk-del" data-swipe-del aria-label="${esc(x.name)}を外す">✕</button>
       ${e?.stackOpts ? `<select class="cst" data-act="c-sk-stack" aria-label="${esc(x.name)}の状態">${e.stackOpts.map(([v, l]) => `<option value="${v}" ${(so(e, x)) === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>` : ""}
       ${e?.needsRes ? `<div class="cst cres"><span>耐性 ${RES_LABEL.map((l, k) => l + ((c.res || [])[k] || 0)).join("・")}</span><button class="btn sm" data-act="c-res">変更</button></div>` : ""}
       ${e?.src ? `<small class="csrc">数値: ${esc(e.src)}</small>` : ""}</div>`;
-  }).join("");
-  return (rows || '<p class="muted" style="margin:0">スキルなし</p>') +
-    (others ? `<button class="btn sm" data-act="c-other" style="margin-top:8px">${c.showOther ? "火力に関係しないスキルを隠す" : `火力に関係しないスキル ${others}件を表示`}</button>` : "");
+  };
+  // 火力に関係しないスキルは「非火力」にまとめ、初期は閉じておく（押すと開く）
+  const otherGroup = others.length ? `<div class="csk-other">
+      <button type="button" class="grp-head" data-act="c-other" aria-expanded="${c.showOther ? "true" : "false"}">
+        <span class="gh-t">非火力 <span class="cnt">${others.length}</span></span>
+        <span class="gh-names">${others.map((y) => esc(y.x.name)).join("・")}</span>
+        <span class="gh-arrow" aria-hidden="true">${c.showOther ? "▲" : "▼"}</span></button>
+      ${c.showOther ? others.map(rowHTML).join("") : ""}</div>` : "";
+  return (main.map(rowHTML).join("") || (others.length ? "" : '<p class="muted" style="margin:0">スキルなし</p>')) + otherGroup;
 }
 function renderCalc() {
   if (isW()) {
@@ -1645,7 +1653,7 @@ function quriousView() {
       ${sortBar("qurious", Q_SORTS, "added", "desc")}
     </div>
     <div class="list cols">${arr.map((x) => {
-      return `<div class="item ${x.q.enabled === false ? "off" : ""}" data-qid="${x.q.id}">
+      return `<div class="item ${x.q.enabled === false ? "off" : ""}" data-qid="${x.q.id}" data-swipe>
         <div class="ttl"><span class="tag part">${PART_LABEL[x.part]}</span><span class="grow">${esc(x.name)}${regNoHTML(x.no)}${x.note ? ` <span class="pnote">${esc(x.note)}</span>` : ""}</span>${slotsHTML(x.slots, { pad: true })}</div>
         <div class="meta"><span>防御${x.def}</span><span>${RES_LABEL.map((l, i) => l + x.res[i]).join(" ")}</span></div>
         <div class="chips">${skillChips(x.skills)}</div>
@@ -1654,7 +1662,7 @@ function quriousView() {
           <span class="right"></span>
           <button class="btn sm" data-act="q-copy">複製</button>
           <button class="btn sm" data-act="q-edit">編集</button>
-          <button class="btn sm danger" data-act="q-del">削除</button>
+          <button class="btn sm danger" data-act="q-del" data-swipe-del>削除</button>
         </div></div>`;
     }).join("") || '<p class="muted">未登録</p>'}</div>`;
 }
@@ -1711,9 +1719,9 @@ function quriousForm(q, base, asCopy = false) {
         if (!b) { f.innerHTML = baseSec; return; }
         const skillRows = Object.entries(cur.skills).map(([k, v]) => {
           const max = Math.max(SKILL[k]?.max || 7, v);
-          return `<div class="skill-row" data-sk="${esc(k)}"><span class="nm">${esc(k)}</span>
+          return `<div class="skill-row" data-sk="${esc(k)}" data-swipe><span class="nm">${esc(k)}</span>
             <select data-sklv aria-label="${esc(k)}のLv">${lvOptions(max, v)}</select>
-            <button class="btn sm icon danger" data-del-sk aria-label="${esc(k)}を外す">✕</button></div>`;
+            <button class="btn sm icon danger" data-del-sk data-swipe-del aria-label="${esc(k)}を外す">✕</button></div>`;
         }).join("") || '<p class="muted small" style="margin:4px 0">なし</p>';
         f.innerHTML = baseSec +
           fsec("スロット", slotSelects(cur.slots, "slot")) +
@@ -1793,11 +1801,11 @@ function artianView() {
       <div class="field"><div class="field-lbl">武器種</div><select data-act="artian-type"><option value="">すべて</option>${M.weaponTypes.map((t) => `<option ${t === ft ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></div>
       ${sortBar("artian", [["added", "登録順"], ["type", "武器種"], ["name", "名前"], ["slotSum", "スロット合計Lv"]], "added", "desc")}
     </div>
-    <div class="list cols">${arr.map((x) => `<div class="item ${x.a.enabled === false ? "off" : ""}" data-arid="${x.a.id}">
+    <div class="list cols">${arr.map((x) => `<div class="item ${x.a.enabled === false ? "off" : ""}" data-arid="${x.a.id}" data-swipe>
         <div class="ttl"><span class="tag part">${esc(x.type)}</span><span class="grow">${esc(x.name)}${regNoHTML(x.no)}${x.note ? ` <span class="pnote">${esc(x.note)}</span>` : ""}</span>${slotsHTML([], { wslots: x.wslots })}</div>
         <div class="chips">${skillChips(x.skills)}</div>
         <div class="acts"><label class="inline"><input type="checkbox" class="mini-switch" data-act="ar-enable" ${x.a.enabled !== false ? "checked" : ""}>検索対象</label>
-          <span class="right"></span><button class="btn sm" data-act="ar-copy">複製</button><button class="btn sm" data-act="ar-edit">編集</button><button class="btn sm danger" data-act="ar-del">削除</button></div></div>`).join("") || '<p class="muted">未登録</p>'}</div>`;
+          <span class="right"></span><button class="btn sm" data-act="ar-copy">複製</button><button class="btn sm" data-act="ar-edit">編集</button><button class="btn sm danger" data-act="ar-del" data-swipe-del>削除</button></div></div>`).join("") || '<p class="muted">未登録</p>'}</div>`;
 }
 function artianForm(a, asCopy = false) {
   const cur = a ? JSON.parse(JSON.stringify(a)) : { id: uid(), type: S().ui.artianType || S().simOpts.weaponType || M.weaponTypes[0], name: "", skills: {}, wslots: [3, 3, 3], note: "", enabled: true, createdAt: Date.now() };
@@ -1867,11 +1875,11 @@ function charmListHTML() {
   let arr = st.charms.map(charmItem);
   if (st.ui.charmQ) arr = arr.filter((x) => matchAny([...Object.keys(x.skills), x.c.note], st.ui.charmQ));
   arr = sorted(arr, ss.key, ss.dir, charmKeyFns);
-  return `${arr.map((x) => `<div class="item ${x.c.enabled === false ? "off" : ""}" data-cid="${x.c.id}">
+  return `${arr.map((x) => `<div class="item ${x.c.enabled === false ? "off" : ""}" data-cid="${x.c.id}" data-swipe>
         <div class="ttl"><span class="grow">${esc(x.name)}${regNoHTML(x.no)}${x.note ? ` <span class="pnote">${esc(x.note)}</span>` : ""}</span>${slotsHTML(x.slots, { pad: true, wslots: x.wslots })}</div>
         <div class="chips">${skillChips(x.skills)}</div>
         <div class="acts"><label class="inline"><input type="checkbox" class="mini-switch" data-act="c-enable" ${x.c.enabled !== false ? "checked" : ""}>検索対象</label>
-        <span class="right"></span><button class="btn sm" data-act="c-edit">編集</button><button class="btn sm danger" data-act="c-del">削除</button></div></div>`).join("") || `<p class="muted">${st.charms.length ? "該当なし" : "未登録"}</p>`}`;
+        <span class="right"></span><button class="btn sm" data-act="c-edit">編集</button><button class="btn sm danger" data-act="c-del" data-swipe-del>削除</button></div></div>`).join("") || `<p class="muted">${st.charms.length ? "該当なし" : "未登録"}</p>`}`;
 }
 function charmSeg() {
   const seg = S().ui.charmSeg || "shining";
@@ -1923,9 +1931,9 @@ function charmForm(c) {
       const render = () => {
         f.innerHTML = fsec("スキル", cur.skills.map(([n, v], i) => {
           const max = SKILL[n] ? (isW() && M.charmSkillMax?.[n]) || SKILL[n].max : 7;
-          return `<div class="skill-row"><button class="btn pick" data-pick="${i}">${n ? esc(n) : '<span class="muted">スキル' + (i + 1) + 'を選択</span>'}</button>
+          return `<div class="skill-row" ${n ? "data-swipe" : ""}><button class="btn pick" data-pick="${i}">${n ? esc(n) : '<span class="muted">スキル' + (i + 1) + 'を選択</span>'}</button>
             <select data-lv="${i}" ${n ? "" : "disabled"} aria-label="スキル${i + 1}のLv">${lvOptions(Math.max(max, v || 1), v)}</select>
-            ${n ? `<button class="btn sm icon danger" data-clear="${i}" aria-label="スキル${i + 1}を外す">✕</button>` : '<span></span>'}</div>`;
+            ${n ? `<button class="btn sm icon danger" data-clear="${i}" data-swipe-del aria-label="スキル${i + 1}を外す">✕</button>` : '<span></span>'}</div>`;
         }).join("")) +
           fsec(isW() ? "スロット（サイズ・種別）" : "スロット", isW() ? typedSlotRows(cur.slots, cur.wslots) : slotSelects(cur.slots, "slot")) +
           fsec("", fld("メモ", `<input type="text" data-note value="${esc(cur.note || "")}">`));
@@ -1984,11 +1992,11 @@ function weaponView() {
     <h2><span class="grow">武器（${st.weapons.length}件）</span><button class="btn sm primary" data-act="w-new">＋登録</button></h2>
     <div class="card">${sortBar("weapon", WEAPON_SORTS, "added", "desc")}
 </div>
-    <div class="list cols">${arr.map((w) => `<div class="item ${w.enabled === false ? "off" : ""}" data-wid="${w.id}">
+    <div class="list cols">${arr.map((w) => `<div class="item ${w.enabled === false ? "off" : ""}" data-wid="${w.id}" data-swipe>
       <div class="ttl"><span class="grow">${esc(w.name)}${regNoHTML(w.no)}${w.note ? ` <span class="pnote">${esc(w.note)}</span>` : ""}</span>${slotsHTML(w.slots, { pad: true })}</div>
       <div class="meta"><span>${esc(w.type || "")}</span>${weaponStatText(w) ? `<span>${esc(weaponStatText(w))}</span>` : ""}</div>
       <div class="acts"><label class="inline"><input type="checkbox" class="mini-switch" data-act="w-enable" ${w.enabled !== false ? "checked" : ""}>検索対象</label>
-      <span class="right"></span><button class="btn sm" data-act="w-edit">編集</button><button class="btn sm danger" data-act="w-del">削除</button></div></div>`).join("") || '<p class="muted">未登録</p>'}</div>`;
+      <span class="right"></span><button class="btn sm" data-act="w-edit">編集</button><button class="btn sm danger" data-act="w-del" data-swipe-del>削除</button></div></div>`).join("") || '<p class="muted">未登録</p>'}</div>`;
 }
 // ---- 武器の性能（ゲーム画面の表示値。百竜スキル・傀異錬成の効果込み）: 登録画面と火力画面で共用 ----
 const ELEM_OPTS = [["", "なし"], ["fire", "火"], ["water", "水"], ["thunder", "雷"], ["ice", "氷"], ["dragon", "龍"], ["poison", "毒"], ["paralysis", "麻痺"], ["sleep", "睡眠"], ["blast", "爆破"]];
@@ -2449,9 +2457,9 @@ function renderMysets() {
     <div class="card">${sortBar("mysets", [["savedAt", "保存日時"], ["def", "防御力"], ["freeCount", "空きスロット数"], ["freeCap", "空きスロット合計Lv"]], "savedAt", "desc")}</div>
     <div class="list cols">${arr.map((x) => {
       const targets = x.targets || Object.fromEntries((x.conds || []).map((c) => [c.skill, lvToPts(c.skill, c.level)]));
-      return `<div class="item res" data-sid="${x.id}">
+      return `<div class="item res" data-sid="${x.id}" data-swipe>
         <div class="res-head"><input type="text" class="grow" data-act="set-memo" value="${esc(x.memo || "")}" placeholder="メモ（例: 太刀 火力）">
-          <button class="btn sm danger" data-act="set-del">削除</button></div>
+          <button class="btn sm danger" data-act="set-del" data-swipe-del>削除</button></div>
         <div class="row" style="margin-top:6px"><button class="btn sm" data-act="set-load-cond">条件を呼び出す</button><button class="btn sm" data-act="set-save-cond">条件を保存</button>${isW() ? "" : '<button class="btn sm" data-act="set-calc">火力</button>'}</div>
         <div class="stats">
           <div><span class="sl">防御</span><b>${x.def}</b></div>
@@ -2518,7 +2526,15 @@ function helpTopics() {
   ];
 }
 
+// スワイプで削除できる一覧がある画面の説明に添える文
+const SWIPE_HELP = { qurious: "傀異錬成防具", artian: "アーティア武器", charm: "護石", weapon: "武器", mysets: "マイセット" };
 function helpBody(key) {
+  const h = helpBodyMain(key);
+  if (!SWIPE_HELP[key] || (key === "weapon" && isW())) return h;
+  const what = key === "charm" && isW() ? "光るお守り" : SWIPE_HELP[key];
+  return h + `<h3>スワイプで削除</h3><ul><li>スマホでは、${what}のカードを<b>左へスワイプ</b>すると削除できます（削除の前に確認が出ます）。${key === "qurious" || key === "charm" ? "登録画面のスキルの行も、左へスワイプで外せます。" : ""}</li></ul>`;
+}
+function helpBodyMain(key) {
   const w = isW();
   const ex = (html) => `<span class="ex">${html}</span>`;
   switch (key) {
@@ -2535,7 +2551,7 @@ function helpBody(key) {
       <ul>
         <li><b>＋追加</b>: 発動させたいスキルを選びます。名前の一部・読み（例:「弱特」「こうげき」）でも探せます。選択済み（✓）のスキルをもう一度押すと、選択を外して条件から削除します。</li>
         <li><b>スキル名</b>を押すと、そのスキルの<b>スキル内容</b>と<b>スキル詳細</b>（Lvごとの効果）を表示します。スキル選択画面では各行の<b>詳細</b>で表示します。</li>
-        <li><b>並び順＝優先度</b>: 上ほど優先。<b>並べ替え</b>を押すと<b>↑↓</b>で入れ替え、<b>✕</b>で削除できます（<b>すべて削除</b>もここ）。<b>完了</b>で戻ります。</li>
+        <li><b>並び順＝優先度</b>: 上ほど優先。<b>並べ替え</b>を押すと<b>↑↓</b>で入れ替え、<b>✕</b>で削除できます（<b>すべて削除</b>もここ）。<b>完了</b>で戻ります。スマホでは、スキルの行を<b>左へスワイプ</b>しても削除できます。</li>
         <li><b>Lv</b>: 必要なスキルLvを選びます。${w ? "シリーズ／グループスキルは発動段階（例: 力自慢Ⅱ＝4部位）を選びます。" : ""}</li>
         <li><b>必須／希望</b>: 押すたびに切り替わります。見出しの横に必須と希望の数が出ます。</li>
         <li><b>必須</b>: 必ず満たす組み合わせだけを表示します。数の制限はありません。</li>
@@ -2580,7 +2596,8 @@ function helpBody(key) {
         <li><b>龍気変換</b>: 疾替えの書【朱】のとき、全属性耐性の合計 × 変換率（剣士15%/15%/25%、ガンナー4%/4%/8%）を属性値に加えます。耐性は読み込んだ組み合わせの防具の値で、行の<b>変更</b>で直せます（各耐性は最大50、スキル自身の耐性アップを含む）。</li>
         <li><b>血氣覚醒</b>: 回復量の段階（1段階目・2段階目）を選びます。ボウガンは属性の上昇量が不明なため攻撃力だけ計算します。</li>
         <li><b>チャージマスター</b>: 溜め攻撃のときだけオンにします。倍率が分かっている武器種（片手剣・ランス・ガンランス・大剣・太刀・弓）だけ計算します（概算）。</li>
-        <li><b>火力に関係しないスキル</b>（ガード性能・回避性能など）は初期は隠しています。下のボタンで表示できます。</li>
+        <li><b>非火力</b>: 火力に関係しないスキル（ガード性能・回避性能など）は、スキル一覧の下の「非火力」にまとめて閉じています。押すと開きます。スキルを読み込み直すと閉じた状態に戻ります。</li>
+        <li>スマホでは、スキルの行を<b>左へスワイプ</b>すると外せます。</li>
         <li><b>計算しない</b>: 火力に関係するけれど計算しないスキル（速射強化・砲術・高速変形など特定の弾や技だけに効くもの、粉塵纏などの爆発、数値が分からない壁面移動）は、理由を添えて表示します。</li>
         <li><b>会心率</b>: 100%を超えても合計の値を表示します（計算は100%まで）。押すと<b>内訳</b>（武器と各スキルの会心率）が開きます。</li>
         <li><b>弾・矢</b>: ボウガンは<b>弾</b>、弓は<b>矢</b>（斬れ味の欄）で種類を選びます。通常弾・連射矢のときだけ<b>通常弾・連射矢強化</b>（物理ダメージ×1.05/1.1/1.2、攻略サイトの値）が自動で乗ります。</li>

@@ -504,3 +504,23 @@ input[type=text], input[type=number], input[type=search] { padding-left: 12px; p
 .sg-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: var(--fs-md); }
 .sg-row:first-of-type { border-top: 0; padding-top: 0; }
 .upg { font-size: var(--fs-sm); color: var(--ok); margin-top: 6px; }
+
+/* ---- 左スワイプで削除（js/swipe.js） ---- */
+[data-swipe] { touch-action: pan-y; }
+[data-swipe].swiping { position: relative; transform: translateX(calc(-1 * var(--sw, 0px))); z-index: 1; }
+[data-swipe].swipe-anim { transition: transform .18s ease-out; }
+[data-swipe].swiping::after {
+  content: "削除"; position: absolute; top: 0; bottom: 0; left: 100%; width: var(--sw, 0px);
+  display: flex; align-items: center; justify-content: center; overflow: hidden; white-space: nowrap;
+  background: var(--ng); color: #fff; font-weight: 700; font-size: var(--fs-md); opacity: .55; border-radius: var(--r-ctl);
+}
+[data-swipe].swipe-ready::after { opacity: 1; }
+
+/* ---- 火力: 非火力のスキルのまとめ（初期は閉じる） ---- */
+.csk-other { margin-top: 8px; border-top: 1px solid var(--line); }
+.grp-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; min-height: 44px; padding: 6px 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.grp-head .gh-t { font-weight: 700; white-space: nowrap; }
+.grp-head .gh-t .cnt { display: inline-block; min-width: 1.6em; padding: 0 6px; margin-left: 4px; border-radius: 999px; background: var(--bg); font-size: var(--fs-xs); text-align: center; color: var(--ink2); }
+.grp-head .gh-names { font-size: var(--fs-sm); color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.grp-head .gh-arrow { font-size: var(--fs-xs); color: var(--ink2); }
+.csk-other .csk:first-of-type { border-top: 1px solid var(--line); }
