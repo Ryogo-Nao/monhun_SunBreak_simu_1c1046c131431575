@@ -290,30 +290,86 @@ export function calcHit(weapon, skills, part, opts = {}) {
 const pctUp = (a, b) => (b > 0 ? (a / b - 1) * 100 : 0);
 
 // 数値ごと: 武器の攻撃力+10 / 会心率+10% / 属性値+10
-export function statGains(weapon, skills, part, opts = {}) {
+export function statGains(weapon, skills, part, opts = {}, style = null) {
+  const val = (w, sk) => (style ? styleValue(w, sk, part, opts, style, weapon) : calcHit(w, sk, part, opts).expected);
   const base = calcHit(weapon, skills, part, opts);
+  const b = val(weapon, skills);
   const out = [];
-  const add = (key, label, w2) => out.push({ key, label, pct: pctUp(calcHit(w2, skills, part, opts).expected, base.expected) });
+  const add = (key, label, w2) => out.push({ key, label, pct: pctUp(val(w2, skills), b) });
   add("attack", "攻撃力 ＋10", { ...weapon, attack: (weapon.attack || 0) + 10 });
   add("affinity", "会心率 ＋10%", { ...weapon, affinity: (weapon.affinity || 0) + 10 });
   if (base.element && !(weapon.ammo === "elem")) add("element", "属性値 ＋10", { ...weapon, elementValue: (weapon.elementValue || 0) + 10 });
-  return { base: base.expected, list: out };
+  return { base: b, list: out };
 }
 
 // スキルごと: いまのLvから1つ上げたら（持っていないスキルはLv1にしたら）
 // held: 持っているがオフのスキル {名前: Lv}。これは「条件を満たしてオンにしたら」で計算する
 // skillMax: 各スキルの最大Lv
-export function skillGains(weapon, skills, part, opts = {}, held = {}, skillMax = {}) {
-  const base = calcHit(weapon, skills, part, opts).expected;
+export function skillGains(weapon, skills, part, opts = {}, held = {}, skillMax = {}, style = null) {
+  const val = (sk) => (style ? styleValue(weapon, sk, part, opts, style) : calcHit(weapon, sk, part, opts).expected);
+  const base = val(skills);
   const out = [];
-  for (const [name, e] of Object.entries(SKILL_EFFECTS)) {
+  const names = [...Object.keys(SKILL_EFFECTS), ...(style ? styleBoostSkills(style) : [])];
+  for (const name of new Set(names)) {
+    const e = SKILL_EFFECTS[name] || {};
     const max = skillMax[name] || (e.lv ? e.lv.length : 3);
     const cur = skills[name] || 0;
     let from = cur, to = cur + 1, turnOn = false;
     if (!cur && held[name]) { from = 0; to = held[name]; turnOn = true; }
     if (to > max) continue;
-    const pct = pctUp(calcHit(weapon, { ...skills, [name]: to }, part, opts).expected, base);
+    const pct = pctUp(val({ ...skills, [name]: to }), base);
     if (pct > 0.05) out.push({ name, from, to, pct, cond: e.cond || "", turnOn });
   }
   return out.sort((a, b) => b.pct - a.pct);
 }
+
+// ---- 型（段階2） ----
+// 型 = ダメージの成分の組み合わせ。share は「スキルなし」のときの割合（%）の目安。合計が100でなくても比で扱う。
+// 成分の種類（kind）:
+//   hit   … 技の攻撃。攻撃力・会心・斬れ味・肉質・属性で伸びる（mv: モーション値。null なら火力画面の技のモーション値）
+//   atk   … 攻撃力だけで伸びる（会心・斬れ味・肉質の影響なし。例: 榴弾ビンの爆発）
+//   elem  … 属性値だけで伸びる（会心の影響なし。例: 強属性ビンの爆発）
+//   fixed … スキルで伸びない
+// boost: その成分だけに掛かるスキル {スキル名: [Lv1の倍率, Lv2, ...]}
+const HOJUTSU = { "砲術": [1.1, 1.2, 1.3] }; // ゲーム内の説明の値（ビン攻撃・砲撃など爆破系）
+export const STD_STYLE = {
+  id: "std", name: "標準（技のモーション値で計算）",
+  comps: [{ label: "技の攻撃", kind: "hit", share: 100, mv: null }, { label: "スキルで伸びない分", kind: "fixed", share: 0 }],
+};
+// 武器種ごとの型（数値は目安。火力画面で調整できる）
+export const STYLES = {
+  "チャージアックス": [
+    { id: "cb-axe-impact", name: "斧強化型（榴弾ビン）", note: "斧強化状態の斧攻撃が主体。回転ノコの追加ダメージは攻撃力・砲術で伸びる",
+      comps: [{ label: "斧の攻撃", kind: "hit", share: 80, mv: 30 }, { label: "ノコの追加（ビン）", kind: "atk", share: 20, boost: HOJUTSU }] },
+    { id: "cb-axe-elem", name: "斧強化型（強属性ビン）", note: "斧強化状態の斧攻撃が主体。回転ノコの追加ダメージは属性値で伸びる",
+      comps: [{ label: "斧の攻撃", kind: "hit", share: 80, mv: 30 }, { label: "ノコの追加（ビン）", kind: "elem", share: 20 }] },
+    { id: "cb-saed-impact", name: "超高出力型（榴弾ビン）", note: "超高出力属性解放斬りが主体。ビン爆発は攻撃力・砲術で伸び、会心・斬れ味は関係しない",
+      comps: [{ label: "斧の叩きつけ", kind: "hit", share: 25, mv: 80 }, { label: "ビン爆発", kind: "atk", share: 75, boost: HOJUTSU }] },
+    { id: "cb-saed-elem", name: "超高出力型（強属性ビン）", note: "超高出力属性解放斬りが主体。ビン爆発は属性値で伸び、会心は関係しない",
+      comps: [{ label: "斧の叩きつけ", kind: "hit", share: 25, mv: 80 }, { label: "ビン爆発", kind: "elem", share: 75 }] },
+  ],
+};
+export const stylesFor = (type) => [STD_STYLE, ...(STYLES[type] || [])];
+
+// 型の総合値: Σ 割合 × （成分の値 / スキルなしの成分の値）。スキルなしのとき1になる
+// ref: 「スキルなし」の基準にする武器（数値を変えた武器を比べるときは、元の武器を渡す）
+export function styleValue(weapon, skills, part, opts, style, ref = weapon) {
+  const comps = style.comps.filter((c) => c.share > 0);
+  const total = comps.reduce((a, c) => a + c.share, 0) || 1;
+  let v = 0;
+  for (const c of comps) {
+    const o = { ...opts, mv: c.mv || opts.mv || 100 };
+    const comp = (sk, w = weapon) => {
+      if (c.kind === "fixed") return 1;
+      const r = calcHit(w, sk, part, o);
+      let x = c.kind === "hit" ? r.expected : c.kind === "atk" ? r.attack : r.elementValue;
+      for (const [n, muls] of Object.entries(c.boost || {})) if (sk[n]) x *= muls[Math.min(sk[n], muls.length) - 1];
+      return x;
+    };
+    const b0 = comp({}, ref);
+    v += c.share / total * (b0 > 0 ? comp(skills) / b0 : 1);
+  }
+  return v;
+}
+// 型で使う、成分だけに効くスキル（砲術など）
+export const styleBoostSkills = (style) => [...new Set(style.comps.flatMap((c) => Object.keys(c.boost || {})))];

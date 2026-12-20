@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { calcHit, effectiveLevels, skillKind, SKILL_EFFECTS, SKILL_DESC, statGains, skillGains } from "../js/calc.js";
+import { calcHit, effectiveLevels, skillKind, SKILL_EFFECTS, SKILL_DESC, statGains, skillGains, STD_STYLE, stylesFor, styleValue } from "../js/calc.js";
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, `${msg}: ${a} != ${b}`);
 const W = { type: "太刀", attack: 200, affinity: 0, element: "", elementValue: 0, sharp: "white" };
@@ -205,4 +205,30 @@ console.log("calc ok");
   assert.ok(!sg.some((x) => x.name === "水属性攻撃強化"), "other element excluded");
   for (let i = 1; i < sg.length; i++) assert.ok(sg[i - 1].pct >= sg[i].pct, "sorted");
   console.log("calc gains ok");
+}
+
+// 型
+{
+  const P = { cut: 60, blunt: 60, shot: 50, fire: 20, water: 0, thunder: 0, ice: 0, dragon: 0 };
+  const Wc = { type: "チャージアックス", attack: 200, affinity: 0, element: "fire", elementValue: 30, sharp: "white" };
+  const [std, axeImp, , saedImp, saedEle] = stylesFor("チャージアックス");
+  assert.equal(stylesFor("太刀").length, 1);
+  // スキルなしは1
+  for (const st of [std, axeImp, saedImp, saedEle]) near(styleValue(Wc, {}, P, { mv: 100 }, st), 1, "no skill = 1 " + st.id);
+  // 標準は期待値の比と同じ
+  const e0 = calcHit(Wc, {}, P, { mv: 100 }).expected, e1 = calcHit(Wc, { "攻撃": 4 }, P, { mv: 100 }).expected;
+  near(styleValue(Wc, { "攻撃": 4 }, P, { mv: 100 }, STD_STYLE), e1 / e0, "std = expected ratio");
+  // 砲術Lv3: 超高出力榴弾はビン爆発(75%)だけ1.3倍
+  near(styleValue(Wc, { "砲術": 3 }, P, {}, saedImp), 0.25 + 0.75 * 1.3, "hojutsu");
+  near(styleValue(Wc, { "砲術": 3 }, P, {}, saedEle), 1, "hojutsu no effect on elem phial");
+  // 会心は超高出力（強属性）では叩きつけ分しか伸びない
+  const gE = statGains(Wc, {}, P, {}, saedEle).list, gS = statGains(Wc, {}, P, {}, std).list;
+  const pick = (l, k) => l.find((x) => x.key === k).pct;
+  assert.ok(pick(gE, "affinity") < pick(gS, "affinity"), "saed elem: affinity weaker");
+  assert.ok(pick(gE, "element") > pick(gS, "element"), "saed elem: element stronger");
+  assert.ok(skillGains(Wc, {}, P, {}, {}, { "砲術": 3 }, saedImp).some((x) => x.name === "砲術"), "boost skill listed");
+  // 標準に伸びない分50%: 伸びが半分
+  const half = { ...STD_STYLE, comps: [{ ...STD_STYLE.comps[0], share: 50 }, { ...STD_STYLE.comps[1], share: 50 }] };
+  near(pick(statGains(Wc, {}, P, { mv: 100 }, half).list, "attack"), pick(statGains(Wc, {}, P, { mv: 100 }).list, "attack") / 2, "fixed half");
+  console.log("calc styles ok");
 }

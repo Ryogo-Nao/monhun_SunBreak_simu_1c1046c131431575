@@ -532,3 +532,12 @@ input[type=text], input[type=number], input[type=search] { padding-left: 12px; p
 .grow-row b { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .gbar { display: block; height: 8px; border-radius: 4px; background: var(--bg); overflow: hidden; }
 .gbar > span { display: block; height: 100%; background: var(--ok); border-radius: 4px; }
+/* 型: 成分の内訳 */
+.sty-box { margin: 6px 0 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.sty-comp { display: grid; grid-template-columns: 3.2em minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 3px 0; }
+.sty-comp b { text-align: right; }
+.sty-comp small, .sty-l small { display: block; color: var(--ink2); font-size: var(--fs-xs, 12px); }
+.sty-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 6px; }
+.sty-foot .btn { flex: none; }
+.sty-row { display: grid; grid-template-columns: minmax(0, 1fr) 5.5em 5.5em; gap: 10px; align-items: end; padding: 8px 0; border-top: 1px solid var(--line); }
+.sty-row:first-child { border-top: 0; }

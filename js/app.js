@@ -1,7 +1,7 @@
 import { getState, getGame, setGame, update, save, exportJSON, importJSON, resetAll, uid, setNormalizer, onChange } from "./store.js";
 import { norm, match, matchAny, score, resolveByScore } from "./search.js";
 import "./swipe.js"; // 左スワイプで削除（data-swipe / data-swipe-del）
-import { calcHit, skillKind, SKILL_EFFECTS, WEAPON_HIT, HIT_LABEL, ELEMENTS, ELEMENT_LABEL, WEAK_RAW, WEAK_ELE, AMMO_ELEM_MV, SKILL_DESC, AUTO_OFF, SKILL_UNSUPPORTED, statGains, skillGains } from "./calc.js";
+import { calcHit, skillKind, SKILL_EFFECTS, WEAPON_HIT, HIT_LABEL, ELEMENTS, ELEMENT_LABEL, WEAK_RAW, WEAK_ELE, AMMO_ELEM_MV, SKILL_DESC, AUTO_OFF, SKILL_UNSUPPORTED, statGains, skillGains, stylesFor, styleBoostSkills } from "./calc.js";
 
 // ======================================================================
 // ゲームタイトル定義
@@ -1367,35 +1367,92 @@ function calcInputs() {
     if (so) stacks[x.name] = so.some(([v]) => v === x.stack) ? x.stack : so[0][0];
   }
   const opts = { mv: c.mv || 100, hitType: c.hitType || "", stacks, skillMax, book: c.book || "red", res: c.res || [0, 0, 0, 0, 0] };
-  return { c, mon, part, on, opts };
+  // 型の成分だけに効くスキル（砲術など）は、選んでいる型で使うときだけ計算に入れる
+  const style = curStyle(c);
+  for (const n of styleBoostSkills(style)) { const x = c.skills.find((y) => y.name === n); if (x) on[n] = x.lv; }
+  return { c, mon, part, on, opts, style };
 }
 const f1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
 
-// ---- 伸ばすと効く数値: 数値・スキルを1段上げたら期待値が何%増えるか ----
-// 「スキルで伸びない分」（砲撃・爆発など、攻撃力や会心で増えないダメージ）の割合だけ、伸びを小さく見積もる
-const FIXED_SHARES = [0, 10, 20, 30, 40, 50, 60, 70, 80];
+// ---- 型: ダメージの成分（技の攻撃・ビン爆発など）の割合。武器種ごとに選び、割合・モーション値は調整できる ----
+function curStyle(c) {
+  const list = stylesFor(c.weapon.type);
+  const id = (c.style || {})[c.weapon.type] || "std";
+  const base = list.find((x) => x.id === id) || list[0];
+  let ed = (c.styleEdits || {})[base.id];
+  // 旧「スキルで伸びない分」の設定は、標準の型の調整として引き継ぐ
+  if (!ed && base.id === "std" && c.fixedShare) ed = [{ share: 100 - c.fixedShare }, { share: c.fixedShare }];
+  return ed ? { ...base, edited: true, comps: base.comps.map((x, i) => ({ ...x, ...(ed[i] || {}) })) } : base;
+}
+const COMP_GROW = { hit: "攻撃力・会心・属性", atk: "攻撃力", elem: "属性値", fixed: "スキルで伸びない" };
+function styleSummaryHTML(style, mv) {
+  const comps = style.comps.filter((x) => x.share > 0);
+  const total = comps.reduce((a, x) => a + x.share, 0) || 1;
+  return comps.map((x) => {
+    const grow = [COMP_GROW[x.kind], ...Object.keys(x.boost || {})].join("・");
+    const m = x.kind === "hit" ? `・MV${x.mv || mv}` : "";
+    return `<div class="sty-comp"><b>${Math.round(x.share / total * 100)}%</b><span>${esc(x.label)}<small>${esc(grow)}で伸びる${m}</small></span></div>`;
+  }).join("");
+}
+
+// ---- 伸ばすと効く数値: 数値・スキルを1段上げたら、型の総合ダメージが何%増えるか ----
 function calcGainHTML() {
-  const { c, part, on, opts } = calcInputs();
-  const keep = 1 - (c.fixedShare || 0) / 100;
+  const { c, part, on, opts, style } = calcInputs();
+  const boosts = styleBoostSkills(style);
   const held = {};
   for (const x of c.skills) if (!x.on && SKILL_EFFECTS[x.name]) held[x.name] = x.lv;
-  const stats = statGains(c.weapon, on, part, opts).list;
-  const gains = skillGains(c.weapon, on, part, opts, held, opts.skillMax);
-  const always = gains.filter((x) => skillKind(x.name) !== "cond").slice(0, 8);
-  const conds = gains.filter((x) => skillKind(x.name) === "cond").slice(0, 6);
+  const stats = statGains(c.weapon, on, part, opts, style).list;
+  const gains = skillGains(c.weapon, on, part, opts, held, opts.skillMax, style);
+  const always = gains.filter((x) => skillKind(x.name) !== "cond" || boosts.includes(x.name)).slice(0, 8);
+  const conds = gains.filter((x) => skillKind(x.name) === "cond" && !boosts.includes(x.name)).slice(0, 6);
   // 棒の長さは「数値＋いつも効くスキル」と「条件つき」で別々に揃える（条件つきは大きく出やすいため）
   const topA = Math.max(0.1, ...stats.map((x) => x.pct), ...always.map((x) => x.pct));
   const topC = Math.max(0.1, ...conds.map((x) => x.pct));
-  const pctTxt = (v) => "＋" + (Math.round(v * keep * 10) / 10).toFixed(1) + "%";
+  const pctTxt = (v) => "＋" + (Math.round(v * 10) / 10).toFixed(1) + "%";
   const bar = (v, top = topA) => `<span class="gbar"><span style="width:${Math.max(2, v / top * 100)}%"></span></span>`;
   const statRows = stats.map((x) => `<div class="grow-row"><span class="gl">${esc(x.label)}</span>${bar(x.pct)}<b>${pctTxt(x.pct)}</b></div>`).join("");
   const skRow = (x, top) => `<div class="grow-row"><span class="gl"><button type="button" class="sk-link" data-skill-info="${esc(x.name)}">${esc(x.name)}</button>
       <small>${x.turnOn ? `Lv${x.to}（${esc(x.cond)}のとき）` : `${x.from ? "Lv" + x.from + " → " : ""}Lv${x.to}${x.cond ? `・${esc(x.cond)}` : ""}`}</small></span>${bar(x.pct, top)}<b>${pctTxt(x.pct)}</b></div>`;
-  return `${fld("スキルで伸びない分", `<select data-act="c-fixed">${FIXED_SHARES.map((v) => `<option value="${v}" ${(c.fixedShare || 0) === v ? "selected" : ""}>${v ? v + "%（砲撃・爆発など）" : "なし"}</option>`).join("")}</select>`)}
+  const list = stylesFor(c.weapon.type);
+  return `${fld("型", `<select data-act="c-style">${list.map((x) => `<option value="${x.id}" ${x.id === style.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>`)}
+    <div class="sty-box">${styleSummaryHTML(style, opts.mv)}
+      <div class="sty-foot">${style.note ? `<small class="muted">${esc(style.note)}</small>` : "<span></span>"}<button type="button" class="btn sm" data-act="c-style-edit">${style.edited ? "調整中" : "調整"}</button></div></div>
     <h4 class="gh">数値</h4>${statRows}
     <h4 class="gh">スキル（いつも効く）</h4>${always.map((x) => skRow(x, topA)).join("") || '<p class="muted small" style="margin:0">上げられるスキルなし</p>'}
     ${conds.length ? `<h4 class="gh">スキル（条件つき）</h4>${conds.map((x) => skRow(x, topC)).join("")}` : ""}
-    <p class="muted small" style="margin:8px 0 0">この部位・この技（モーション値${opts.mv}）での期待値の伸び</p>`;
+    <p class="muted small" style="margin:8px 0 0">この部位・この型での総合ダメージの伸び</p>`;
+}
+function styleEditSheet() {
+  const c = calcState();
+  const style = curStyle(c);
+  const base = stylesFor(c.weapon.type).find((x) => x.id === style.id);
+  const shareOpts = (v) => { let h = ""; for (let k = 100; k >= 0; k -= 5) h += `<option value="${k}" ${k === v ? "selected" : ""}>${k}</option>`; return h; };
+  const rows = style.comps.map((x, i) => `<div class="sty-row">
+      <span class="sty-l">${esc(x.label)}<small>${esc([COMP_GROW[x.kind], ...Object.keys(x.boost || {})].join("・"))}</small></span>
+      <label class="cell"><span>割合</span><select data-sshare="${i}">${shareOpts(Math.round(x.share / 5) * 5)}</select></label>
+      ${x.kind === "hit" ? `<label class="cell"><span>MV</span><input type="number" inputmode="numeric" min="1" data-smv="${i}" value="${x.mv || ""}" placeholder="${base.comps[i].mv || "技のMV"}"></label>` : '<span class="cell"></span>'}</div>`).join("");
+  openModal({
+    title: `型の調整（${style.name}）`,
+    body: fsec("", rows + '<p class="muted small" style="margin:8px 0 0">割合は合計100でなくても比で計算します。MVを空にすると、標準は技のモーション値を使います</p>'),
+    foot: '<button class="btn" data-reset>元に戻す</button><button class="btn" data-close>キャンセル</button><button class="btn primary" data-save>反映</button>',
+    onMount(m, close) {
+      m.querySelector("[data-reset]").addEventListener("click", () => {
+        update(() => { if (c.styleEdits) delete c.styleEdits[style.id]; if (style.id === "std") c.fixedShare = 0; });
+        close(); refreshCalc();
+      });
+      m.querySelector("[data-save]").addEventListener("click", () => {
+        const ed = style.comps.map((x, i) => {
+          const o = { share: +m.querySelector(`[data-sshare="${i}"]`).value };
+          const mi = m.querySelector(`[data-smv="${i}"]`);
+          if (mi) o.mv = +mi.value > 0 ? +mi.value : base.comps[i].mv;
+          return o;
+        });
+        if (!ed.some((x) => x.share > 0)) { toast("どれかの割合を1以上にしてください"); return; }
+        update(() => { c.styleEdits = c.styleEdits || {}; c.styleEdits[style.id] = ed; if (style.id === "std") c.fixedShare = 0; });
+        close(); refreshCalc();
+      });
+    },
+  });
 }
 function calcSummaryHTML() {
   const { c, mon, part, on, opts } = calcInputs();
@@ -1426,8 +1483,9 @@ function calcChartHTML() {
 }
 const so = (e, x) => (e.stackOpts.some(([v]) => v === x.stack) ? x.stack : e.stackOpts[0][0]);
 function calcSkillRowsHTML() {
-  const { c, part, on, opts } = calcInputs();
+  const { c, part, on, opts, style } = calcInputs();
   const r = calcHit(c.weapon, on, part, opts);
+  const inStyle = (n) => styleBoostSkills(style).includes(n);
   const list = c.skills.map((x, i) => ({ x, i, kind: skillKind(x.name) }));
   const main = list.filter((y) => y.kind !== "other");
   const others = list.filter((y) => y.kind === "other");
@@ -1437,7 +1495,7 @@ function calcSkillRowsHTML() {
     let note = "";
     if (kind === "cond") note = e.cond;
     else if (kind === "auto") note = x.on ? (r.active.includes(x.name) ? "自動: 発動中" : "自動: " + (AUTO_OFF[SKILL_EFFECTS[x.name]?.auto] || "発動しない")) : "自動";
-    else if (kind === "unsupported") note = "計算しない: " + SKILL_UNSUPPORTED[x.name];
+    else if (kind === "unsupported") note = inStyle(x.name) ? "型の計算で使う（" + SKILL_UNSUPPORTED[x.name] + "）" : "計算しない: " + SKILL_UNSUPPORTED[x.name];
     else if ((e?.element || e?.elements) && !r.active.includes(x.name) && x.on) note = "武器の属性と違うため無効";
     const live = x.on && r.active.includes(x.name);
     const canToggle = kind !== "unsupported" && kind !== "other";
@@ -2626,8 +2684,8 @@ function helpBodyMain(key) {
         <li><b>龍気変換</b>: 疾替えの書【朱】のとき、全属性耐性の合計 × 変換率（剣士15%/15%/25%、ガンナー4%/4%/8%）を属性値に加えます。耐性は読み込んだ組み合わせの防具の値で、行の<b>変更</b>で直せます（各耐性は最大50、スキル自身の耐性アップを含む）。</li>
         <li><b>血氣覚醒</b>: 回復量の段階（1段階目・2段階目）を選びます。ボウガンは属性の上昇量が不明なため攻撃力だけ計算します。</li>
         <li><b>チャージマスター</b>: 溜め攻撃のときだけオンにします。倍率が分かっている武器種（片手剣・ランス・ガンランス・大剣・太刀・弓）だけ計算します（概算）。</li>
-        <li><b>伸ばすと効く数値</b>: 今の武器・部位・技・スキルを基準に、<b>攻撃力＋10・会心率＋10%・属性値＋10</b>と、<b>スキルを1Lv上げたとき</b>に期待値が何%増えるかを、効く順に出します。防具でどのスキルを優先するかの目安です。「条件つき」は条件を満たしたときの伸びです。</li>
-        <li><b>型に合わせるには</b>: 技（モーション値）をその型でよく使う攻撃に合わせます。手数の多い型はモーション値を小さめ（20〜30）にすると、属性の比重が上がります。<b>スキルで伸びない分</b>は、砲撃・ビン爆発など攻撃力や会心で増えないダメージがおおよそ何割かで、その分だけ伸びを小さく見積もります。</li>
+        <li><b>伸ばすと効く数値</b>: 今の武器・部位・技・スキルと選んだ<b>型</b>を基準に、<b>攻撃力＋10・会心率＋10%・属性値＋10</b>と、<b>スキルを1Lv上げたとき</b>に総合ダメージが何%増えるかを、効く順に出します。防具でどのスキルを優先するかの目安です。「条件つき」は条件を満たしたときの伸びです。</li>
+        <li><b>型</b>: 戦い方ごとのダメージの内訳です（例: チャージアックスの超高出力型は、ビン爆発が大半で会心が効きにくい）。成分ごとに伸びる数値が違います。<b>技の攻撃</b>は攻撃力・会心・斬れ味・肉質・属性、<b>榴弾ビンなど</b>は攻撃力と砲術、<b>強属性ビンなど</b>は属性値だけで伸びます。割合は目安なので<b>調整</b>で変えられます（武器種ごとに保存）。型がない武器種は「標準」で、技のモーション値で計算します。手数の多い戦い方はモーション値を小さめ（20〜30）にすると属性の比重が上がり、砲撃など伸びない分があれば標準の「スキルで伸びない分」の割合を上げます。</li>
         <li><b>非火力</b>: 火力に関係しないスキル（ガード性能・回避性能など）は、スキル一覧の下の「非火力」にまとめて閉じています。押すと開きます。スキルを読み込み直すと閉じた状態に戻ります。</li>
         <li>スマホでは、スキルの行を<b>左へスワイプ</b>すると外せます。</li>
         <li><b>計算しない</b>: 火力に関係するけれど計算しないスキル（速射強化・砲術・高速変形など特定の弾や技だけに効くもの、粉塵纏などの爆発、数値が分からない壁面移動）は、理由を添えて表示します。</li>
@@ -2886,7 +2944,7 @@ function calcOnChange(t) {
   }
   if (act === "c-wtype") { update(() => { c.weapon.type = t.value; c.hitType = ""; c.moveId = ""; c.mv = 100; c.weaponId = ""; }); renderCalc(); return true; }
   if (act === "c-mon") { update(() => { c.monsterId = t.value; c.part = 0; }); renderCalc(); return true; }
-  if (act === "c-fixed") { update(() => { c.fixedShare = +t.value || 0; }); refreshCalc(); return true; }
+  if (act === "c-style") { update(() => { c.style = c.style || {}; c.style[c.weapon.type] = t.value; }); renderCalc(); return true; }
   if (act === "c-hit") { update(() => { c.hitType = t.value === (WEAPON_HIT[c.weapon.type] || "cut") ? "" : t.value; }); renderCalc(); return true; }
   if (act === "c-move") {
     if (t.value === "__new") { t.value = c.moveId || ""; moveForm(); return true; }
@@ -3175,6 +3233,9 @@ view.addEventListener("click", (e) => {
       break;
     case "c-from-set":
       calcFromSetDialog();
+      break;
+    case "c-style-edit":
+      styleEditSheet();
       break;
     case "c-other":
       update(() => { calcState().showOther = !calcState().showOther; });
