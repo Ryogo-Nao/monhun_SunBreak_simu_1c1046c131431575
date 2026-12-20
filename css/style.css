@@ -524,3 +524,11 @@ input[type=text], input[type=number], input[type=search] { padding-left: 12px; p
 .grp-head .gh-names { font-size: var(--fs-sm); color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .grp-head .gh-arrow { font-size: var(--fs-xs); color: var(--ink2); }
 .csk-other .csk:first-of-type { border-top: 1px solid var(--line); }
+
+/* ---- 火力: 伸ばすと効く数値 ---- */
+#calc-gain .gh { margin: 14px 0 2px; font-size: var(--fs-sm); color: var(--ink2); }
+.grow-row { display: grid; grid-template-columns: minmax(0, 1fr) 72px 4.6em; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+.grow-row .gl small { display: block; color: var(--ink2); font-size: var(--fs-xs); margin-top: 2px; }
+.grow-row b { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gbar { display: block; height: 8px; border-radius: 4px; background: var(--bg); overflow: hidden; }
+.gbar > span { display: block; height: 100%; background: var(--ok); border-radius: 4px; }

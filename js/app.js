@@ -1,7 +1,7 @@
 import { getState, getGame, setGame, update, save, exportJSON, importJSON, resetAll, uid, setNormalizer, onChange } from "./store.js";
 import { norm, match, matchAny, score, resolveByScore } from "./search.js";
 import "./swipe.js"; // 左スワイプで削除（data-swipe / data-swipe-del）
-import { calcHit, skillKind, SKILL_EFFECTS, WEAPON_HIT, HIT_LABEL, ELEMENTS, ELEMENT_LABEL, WEAK_RAW, WEAK_ELE, AMMO_ELEM_MV, SKILL_DESC, AUTO_OFF, SKILL_UNSUPPORTED } from "./calc.js";
+import { calcHit, skillKind, SKILL_EFFECTS, WEAPON_HIT, HIT_LABEL, ELEMENTS, ELEMENT_LABEL, WEAK_RAW, WEAK_ELE, AMMO_ELEM_MV, SKILL_DESC, AUTO_OFF, SKILL_UNSUPPORTED, statGains, skillGains } from "./calc.js";
 
 // ======================================================================
 // ゲームタイトル定義
@@ -1370,6 +1370,33 @@ function calcInputs() {
   return { c, mon, part, on, opts };
 }
 const f1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
+
+// ---- 伸ばすと効く数値: 数値・スキルを1段上げたら期待値が何%増えるか ----
+// 「スキルで伸びない分」（砲撃・爆発など、攻撃力や会心で増えないダメージ）の割合だけ、伸びを小さく見積もる
+const FIXED_SHARES = [0, 10, 20, 30, 40, 50, 60, 70, 80];
+function calcGainHTML() {
+  const { c, part, on, opts } = calcInputs();
+  const keep = 1 - (c.fixedShare || 0) / 100;
+  const held = {};
+  for (const x of c.skills) if (!x.on && SKILL_EFFECTS[x.name]) held[x.name] = x.lv;
+  const stats = statGains(c.weapon, on, part, opts).list;
+  const gains = skillGains(c.weapon, on, part, opts, held, opts.skillMax);
+  const always = gains.filter((x) => skillKind(x.name) !== "cond").slice(0, 8);
+  const conds = gains.filter((x) => skillKind(x.name) === "cond").slice(0, 6);
+  // 棒の長さは「数値＋いつも効くスキル」と「条件つき」で別々に揃える（条件つきは大きく出やすいため）
+  const topA = Math.max(0.1, ...stats.map((x) => x.pct), ...always.map((x) => x.pct));
+  const topC = Math.max(0.1, ...conds.map((x) => x.pct));
+  const pctTxt = (v) => "＋" + (Math.round(v * keep * 10) / 10).toFixed(1) + "%";
+  const bar = (v, top = topA) => `<span class="gbar"><span style="width:${Math.max(2, v / top * 100)}%"></span></span>`;
+  const statRows = stats.map((x) => `<div class="grow-row"><span class="gl">${esc(x.label)}</span>${bar(x.pct)}<b>${pctTxt(x.pct)}</b></div>`).join("");
+  const skRow = (x, top) => `<div class="grow-row"><span class="gl"><button type="button" class="sk-link" data-skill-info="${esc(x.name)}">${esc(x.name)}</button>
+      <small>${x.turnOn ? `Lv${x.to}（${esc(x.cond)}のとき）` : `${x.from ? "Lv" + x.from + " → " : ""}Lv${x.to}${x.cond ? `・${esc(x.cond)}` : ""}`}</small></span>${bar(x.pct, top)}<b>${pctTxt(x.pct)}</b></div>`;
+  return `${fld("スキルで伸びない分", `<select data-act="c-fixed">${FIXED_SHARES.map((v) => `<option value="${v}" ${(c.fixedShare || 0) === v ? "selected" : ""}>${v ? v + "%（砲撃・爆発など）" : "なし"}</option>`).join("")}</select>`)}
+    <h4 class="gh">数値</h4>${statRows}
+    <h4 class="gh">スキル（いつも効く）</h4>${always.map((x) => skRow(x, topA)).join("") || '<p class="muted small" style="margin:0">上げられるスキルなし</p>'}
+    ${conds.length ? `<h4 class="gh">スキル（条件つき）</h4>${conds.map((x) => skRow(x, topC)).join("")}` : ""}
+    <p class="muted small" style="margin:8px 0 0">この部位・この技（モーション値${opts.mv}）での期待値の伸び</p>`;
+}
 function calcSummaryHTML() {
   const { c, mon, part, on, opts } = calcInputs();
   const r = calcHit(c.weapon, on, part, opts);
@@ -1469,6 +1496,7 @@ function renderCalc() {
         ${c.moveId ? '<button class="btn sm icon danger" data-act="c-move-del" aria-label="この技を削除">✕</button>' : ""}</div>`)}`)}
     ${fsec("スキル", `<div id="calc-skills">${calcSkillRowsHTML()}</div>
       <div class="g2" style="margin-top:12px"><button class="btn" data-act="c-sk-add">＋スキル追加</button><button class="btn" data-act="c-from-set">マイセットから</button></div>`)}
+    ${fsec("伸ばすと効く数値", `<div id="calc-gain">${calcGainHTML()}</div>`)}
 `;
   bindWeaponStatFields(view.querySelector("[data-calc-weapon]"));
 }
@@ -1481,6 +1509,8 @@ function refreshCalc() {
   if (ch) ch.innerHTML = calcChartHTML();
   const sk = document.getElementById("calc-skills");
   if (sk) sk.innerHTML = calcSkillRowsHTML();
+  const gn = document.getElementById("calc-gain");
+  if (gn) gn.innerHTML = calcGainHTML();
 }
 function calcReadWeapon() {
   const box = view.querySelector("[data-calc-weapon]");
@@ -2596,6 +2626,8 @@ function helpBodyMain(key) {
         <li><b>龍気変換</b>: 疾替えの書【朱】のとき、全属性耐性の合計 × 変換率（剣士15%/15%/25%、ガンナー4%/4%/8%）を属性値に加えます。耐性は読み込んだ組み合わせの防具の値で、行の<b>変更</b>で直せます（各耐性は最大50、スキル自身の耐性アップを含む）。</li>
         <li><b>血氣覚醒</b>: 回復量の段階（1段階目・2段階目）を選びます。ボウガンは属性の上昇量が不明なため攻撃力だけ計算します。</li>
         <li><b>チャージマスター</b>: 溜め攻撃のときだけオンにします。倍率が分かっている武器種（片手剣・ランス・ガンランス・大剣・太刀・弓）だけ計算します（概算）。</li>
+        <li><b>伸ばすと効く数値</b>: 今の武器・部位・技・スキルを基準に、<b>攻撃力＋10・会心率＋10%・属性値＋10</b>と、<b>スキルを1Lv上げたとき</b>に期待値が何%増えるかを、効く順に出します。防具でどのスキルを優先するかの目安です。「条件つき」は条件を満たしたときの伸びです。</li>
+        <li><b>型に合わせるには</b>: 技（モーション値）をその型でよく使う攻撃に合わせます。手数の多い型はモーション値を小さめ（20〜30）にすると、属性の比重が上がります。<b>スキルで伸びない分</b>は、砲撃・ビン爆発など攻撃力や会心で増えないダメージがおおよそ何割かで、その分だけ伸びを小さく見積もります。</li>
         <li><b>非火力</b>: 火力に関係しないスキル（ガード性能・回避性能など）は、スキル一覧の下の「非火力」にまとめて閉じています。押すと開きます。スキルを読み込み直すと閉じた状態に戻ります。</li>
         <li>スマホでは、スキルの行を<b>左へスワイプ</b>すると外せます。</li>
         <li><b>計算しない</b>: 火力に関係するけれど計算しないスキル（速射強化・砲術・高速変形など特定の弾や技だけに効くもの、粉塵纏などの爆発、数値が分からない壁面移動）は、理由を添えて表示します。</li>
@@ -2854,6 +2886,7 @@ function calcOnChange(t) {
   }
   if (act === "c-wtype") { update(() => { c.weapon.type = t.value; c.hitType = ""; c.moveId = ""; c.mv = 100; c.weaponId = ""; }); renderCalc(); return true; }
   if (act === "c-mon") { update(() => { c.monsterId = t.value; c.part = 0; }); renderCalc(); return true; }
+  if (act === "c-fixed") { update(() => { c.fixedShare = +t.value || 0; }); refreshCalc(); return true; }
   if (act === "c-hit") { update(() => { c.hitType = t.value === (WEAPON_HIT[c.weapon.type] || "cut") ? "" : t.value; }); renderCalc(); return true; }
   if (act === "c-move") {
     if (t.value === "__new") { t.value = c.moveId || ""; moveForm(); return true; }

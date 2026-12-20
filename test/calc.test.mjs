@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { calcHit, effectiveLevels, skillKind, SKILL_EFFECTS, SKILL_DESC } from "../js/calc.js";
+import { calcHit, effectiveLevels, skillKind, SKILL_EFFECTS, SKILL_DESC, statGains, skillGains } from "../js/calc.js";
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, `${msg}: ${a} != ${b}`);
 const W = { type: "太刀", attack: 200, affinity: 0, element: "", elementValue: 0, sharp: "white" };
@@ -182,4 +182,27 @@ console.log("calc ok");
   assert.equal(r.affinity, 100);
   assert.deepEqual(r.affParts.map((p) => [p.name, p.v]), [["", 20], ["見切り", 40], ["弱点特効", 50], ["挑戦者", 15]]);
   console.log("calc affinity parts ok");
+}
+
+// 伸ばすと効く数値
+{
+  const P = { cut: 60, blunt: 60, shot: 50, fire: 20, water: 0, thunder: 0, ice: 0, dragon: 0 };
+  const Wf = { type: "太刀", attack: 200, affinity: 0, element: "fire", elementValue: 30, sharp: "white" };
+  const g = statGains(Wf, {}, P, { mv: 100 });
+  // 攻撃力+10 → 物理だけ 210/200 倍
+  const b = calcHit(Wf, {}, P, { mv: 100 });
+  near(g.list[0].pct, (b.parts.expected.raw * 0.05) / b.expected * 100, "stat attack");
+  assert.equal(g.list.length, 3);
+  // 属性なし武器は属性値の行なし
+  assert.equal(statGains(W, {}, P).list.length, 2);
+  // スキル: 攻撃Lv4→5、最大Lvのスキルは出ない、オフで持っているスキルは「オンにしたら」
+  const sg = skillGains(Wf, { "攻撃": 4, "見切り": 7 }, P, { mv: 100 }, { "挑戦者": 5 }, { "攻撃": 7, "見切り": 7, "挑戦者": 5 });
+  const atk = sg.find((x) => x.name === "攻撃");
+  assert.deepEqual([atk.from, atk.to], [4, 5]);
+  assert.ok(!sg.some((x) => x.name === "見切り"), "max level excluded");
+  const ch = sg.find((x) => x.name === "挑戦者");
+  assert.ok(ch.turnOn && ch.to === 5, "held skill turned on");
+  assert.ok(!sg.some((x) => x.name === "水属性攻撃強化"), "other element excluded");
+  for (let i = 1; i < sg.length; i++) assert.ok(sg[i - 1].pct >= sg[i].pct, "sorted");
+  console.log("calc gains ok");
 }

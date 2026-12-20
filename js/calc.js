@@ -284,3 +284,36 @@ export function calcHit(weapon, skills, part, opts = {}) {
     active,
   };
 }
+
+// ---- 伸ばすと効く数値（段階1） ----
+// いまの条件（武器・部位・オンのスキル）での期待値を基準に、数値やスキルを1段上げたら期待値が何%増えるかを出す
+const pctUp = (a, b) => (b > 0 ? (a / b - 1) * 100 : 0);
+
+// 数値ごと: 武器の攻撃力+10 / 会心率+10% / 属性値+10
+export function statGains(weapon, skills, part, opts = {}) {
+  const base = calcHit(weapon, skills, part, opts);
+  const out = [];
+  const add = (key, label, w2) => out.push({ key, label, pct: pctUp(calcHit(w2, skills, part, opts).expected, base.expected) });
+  add("attack", "攻撃力 ＋10", { ...weapon, attack: (weapon.attack || 0) + 10 });
+  add("affinity", "会心率 ＋10%", { ...weapon, affinity: (weapon.affinity || 0) + 10 });
+  if (base.element && !(weapon.ammo === "elem")) add("element", "属性値 ＋10", { ...weapon, elementValue: (weapon.elementValue || 0) + 10 });
+  return { base: base.expected, list: out };
+}
+
+// スキルごと: いまのLvから1つ上げたら（持っていないスキルはLv1にしたら）
+// held: 持っているがオフのスキル {名前: Lv}。これは「条件を満たしてオンにしたら」で計算する
+// skillMax: 各スキルの最大Lv
+export function skillGains(weapon, skills, part, opts = {}, held = {}, skillMax = {}) {
+  const base = calcHit(weapon, skills, part, opts).expected;
+  const out = [];
+  for (const [name, e] of Object.entries(SKILL_EFFECTS)) {
+    const max = skillMax[name] || (e.lv ? e.lv.length : 3);
+    const cur = skills[name] || 0;
+    let from = cur, to = cur + 1, turnOn = false;
+    if (!cur && held[name]) { from = 0; to = held[name]; turnOn = true; }
+    if (to > max) continue;
+    const pct = pctUp(calcHit(weapon, { ...skills, [name]: to }, part, opts).expected, base);
+    if (pct > 0.05) out.push({ name, from, to, pct, cond: e.cond || "", turnOn });
+  }
+  return out.sort((a, b) => b.pct - a.pct);
+}
