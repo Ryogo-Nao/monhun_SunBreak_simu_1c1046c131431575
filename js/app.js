@@ -1034,9 +1034,9 @@ function runSearch() {
       prog.textContent = `探索中… ${m.found.toLocaleString()}件見つかりました（${((Date.now() - t0) / 1000).toFixed(1)}秒）`;
     } else if (m.type === "done") {
       // 上位の提案を続けて調べる間は Worker を残す
-      if (!m.suggesting) { worker.terminate(); worker = null; }
+      if (!m.suggesting && !m.diagnosing) { worker.terminate(); worker = null; }
       finish();
-      last = { out: m.out, keyMap, conds, cond: condAtSearch, targets: Object.fromEntries(input.conds.map((c) => [c.skill, c.level])), at: new Date(), suggest: m.suggesting ? "pending" : [] };
+      last = { out: m.out, keyMap, conds, cond: condAtSearch, targets: Object.fromEntries(input.conds.map((c) => [c.skill, c.level])), at: new Date(), suggest: m.suggesting ? "pending" : [], diag: m.diagnosing ? "pending" : null };
       resultShown = 30;
       prog.textContent = "";
       toast(`${m.out.results.length.toLocaleString()}件見つかりました`);
@@ -1047,6 +1047,15 @@ function runSearch() {
       if (last) last.suggest = m.list;
       const box = document.getElementById("suggest-box");
       if (box) box.outerHTML = suggestHTML();
+    } else if (m.type === "diagnose-progress") {
+      const box = document.getElementById("diag-box");
+      if (box) box.querySelector(".muted").textContent = `組めない原因を調べています…（${m.done}/${m.total}）`;
+    } else if (m.type === "diagnose") {
+      worker.terminate();
+      worker = null;
+      if (last) last.diag = m.diag;
+      const box = document.getElementById("diag-box");
+      if (box) box.outerHTML = diagHTML();
     } else if (m.type === "error") {
       worker.terminate();
       worker = null;
@@ -1064,6 +1073,13 @@ function runSearch() {
     for (let L = c.level + 1; L <= max; L++) steps.push({ lv: L, pts: lvToPts(c.skill, L) });
     return { i, steps };
   }).filter((u) => u.steps.length);
+  // 該当なしのときの原因調べ用: 必須の条件を1つずつ下げる候補（高いLvから。0 = 外す）
+  input.downs = conds.map((c, i) => {
+    if (!c.required) return null;
+    const steps = [];
+    for (let L = c.level - 1; L >= 1; L--) steps.push({ lv: L, pts: lvToPts(c.skill, L) });
+    return { i, steps };
+  }).filter(Boolean);
   worker.postMessage(input);
   cancelBtn.onclick = () => {
     if (worker) worker.terminate();
@@ -1206,6 +1222,22 @@ function suggestHTML() {
       <button class="btn sm" data-act="up-apply" data-i="${u.i}" data-lv="${u.lv}">${esc(shortLv(u.skill, u.lv))}で検索</button></div>`;
   }).join("")}</div>`;
 }
+// 該当なしのとき、組めない原因（装飾品の所持数・下げれば組める条件）
+function diagHTML() {
+  if (!last || last.out.results.length) return "";
+  const d = last.diag;
+  if (d === "pending") return '<div class="card suggest" id="diag-box"><h4>該当なし</h4><span class="muted small">組めない原因を調べています…</span></div>';
+  if (!d) return '<div class="notice" id="diag-box">該当なし</div>';
+  const rows = [];
+  for (const x of d.decos) rows.push(`<div class="sg-row"><span class="grow">装飾品 <b>${esc(x.deco || x.name)}</b> が足りません（必要${x.need}・所持${x.have}）</span></div>`);
+  if (d.fullSoft) rows.push('<div class="sg-row"><span class="grow">「希望スキル全達成のみ」をオフにすると組めます</span></div>');
+  for (const u of d.conds) {
+    const c = last.conds[u.i];
+    rows.push(`<div class="sg-row"><span class="grow"><button type="button" class="sk-link" data-skill-info="${esc(u.skill)}">${esc(u.skill)}</button> ${u.lv ? `${esc(shortLv(u.skill, c.level))} → <b>${esc(shortLv(u.skill, u.lv))}</b> なら組めます` : "を<b>外せば</b>組めます"}</span>
+      <button class="btn sm" data-act="up-apply" data-i="${u.i}" data-lv="${u.lv}">${u.lv ? esc(shortLv(u.skill, u.lv)) + "で検索" : "外して検索"}</button></div>`);
+  }
+  return `<div class="card suggest" id="diag-box"><h4>該当なし</h4>${rows.join("") || '<p class="muted small" style="margin:0">条件を1つ下げるだけでは組めません。複数の条件を下げるか、装備の登録を確認してください</p>'}</div>`;
+}
 function renderResults() {
   if (!last) {
     view.innerHTML = searchSegHTML() + '<div class="card"><p class="muted">まだ検索していません</p></div>';
@@ -1218,7 +1250,7 @@ function renderResults() {
       <button class="btn sm" data-act="res-save-cond">条件を保存</button></h2>
     ${suggestHTML()}
     ${out.truncated ? `<div class="notice">最大件数で打ち切り</div>` : ""}
-    ${!out.results.length ? `<div class="notice">該当なし</div>` : ""}
+    ${diagHTML()}
     <div class="card">
       <div class="muted small">条件: ${last.conds.map((c) => `${esc(condText(c))}${c.required ? "(必須)" : ""}`).join(" / ")}</div>
       ${sortBar("results", RESULT_SORTS(), "priority", "asc")}
@@ -2714,6 +2746,7 @@ function helpBodyMain(key) {
         <li>スキルの色: <span class="chip ok">緑</span> 条件を達成、<span class="chip ng">赤</span> 未達（希望スキル）。</li>
         ${w ? "<li>シリーズ／グループスキルは「4pt→力自慢Ⅱ」のようにポイントと発動スキルを表示します。</li>" : ""}
         <li><b>上位の提案</b>: 検索のあと、条件のスキルを1つずつ上のLvにしても（他の条件はそのまま）組めるかを調べ、組めるものを結果の上に表示します。<b>LvNで検索</b>でその条件にして検索し直します。</li>
+        <li><b>該当なし</b>のとき: 組めない原因を調べて表示します。装飾品の所持数が足りないとき（所持数を使う設定のとき）はその装飾品を、必須の条件を1つだけ下げる・外すと組めるときはそのLvを出します。ボタンでその条件にして検索し直します。</li>
         <li><b>会心</b>: その組み合わせの会心率。左が<b>最低</b>（武器＋見切りなど常に発動するスキル）、右が<b>最大</b>（弱点特効・挑戦者・渾身など条件つきのスキルがすべて発動したとき）。登録武器のときは武器の会心率を含みます。武器の会心率が分からないとき（スロット指定・ワイルズ）は「会心(スキル)」としてスキルの分だけ表示します。100%を超えても合計の値を表示し、押すと<b>内訳</b>（武器・各スキルと発動条件）が開きます。</li>
         <li><b>空きで</b>: その組み合わせの空きスロットに装飾品を足すと、条件のスキルを何Lvまで上げられるかの目安です（スキルごとに別々に見積もり）。</li>
         <li><b>火力</b>: その組み合わせのスキルと武器で、火力タブを開きます。</li>
@@ -3250,7 +3283,7 @@ view.addEventListener("click", (e) => {
     case "up-apply": {
       const i = +el.dataset.i, lv = +el.dataset.lv;
       const name = last?.conds[i]?.skill;
-      update((s) => { const c = s.conds.find((x) => x.skill === name); if (c) c.level = lv; });
+      update((s) => { if (lv > 0) { const c = s.conds.find((x) => x.skill === name); if (c) c.level = lv; } else s.conds = s.conds.filter((x) => x.skill !== name); });
       setTab("search");
       runSearch();
       break;
