@@ -1759,20 +1759,32 @@ const qKeyFns = {
 const Q_SORTS = [["added", "登録順"], ["part", "部位"], ["name", "名前"], ["def", "防御力"], ["slotSum", "スロット合計Lv"], ["slotCount", "スロット数"], ["slot4", "Lv4スロット数"], ["skillTotal", "スキルLv合計"]];
 function quriousView() {
   const st = S();
-  const ss = sortState("qurious", "added", "desc");
   const fp = st.ui.qPart || "";
-  let arr = st.qurious.map(quriousItem).filter(Boolean);
-  if (fp) arr = arr.filter((x) => x.part === fp);
-  arr = sorted(arr, ss.key, ss.dir, qKeyFns);
   return `
     <h2><span class="grow">傀異錬成防具（${st.qurious.length}件）</span>
       <button class="btn sm" data-act="q-import">インポート</button>
       <button class="btn sm primary" data-act="q-new">＋登録</button></h2>
     <div class="card">
       <div class="seg" data-q-parts><button data-qp="" class="${!fp ? "on" : ""}">すべて</button>${PARTS.map((p) => `<button data-qp="${p}" class="${p === fp ? "on" : ""}">${PART_LABEL[p]}</button>`).join("")}</div>
+      <input type="search" placeholder="防具名・スキル名・No." data-act="q-q" value="${esc(st.ui.qQ || "")}" style="width:100%;margin-top:8px">
       ${sortBar("qurious", Q_SORTS, "added", "desc")}
     </div>
-    <div class="list cols">${arr.map((x) => {
+    <div class="list cols" id="q-list">${quriousListHTML()}</div>`;
+}
+// 傀異錬成防具の一覧（検索ボックスへの入力では、ここだけを書き換える）
+function quriousListHTML() {
+  const st = S();
+  const ss = sortState("qurious", "added", "desc");
+  const fp = st.ui.qPart || "";
+  let arr = st.qurious.map(quriousItem).filter(Boolean);
+  if (fp) arr = arr.filter((x) => x.part === fp);
+  const q = (st.ui.qQ || "").trim();
+  if (q) {
+    const no = q.replace(/^no\.?\s*/i, "");
+    arr = /^\d+$/.test(no) ? arr.filter((x) => String(x.no) === no) : arr.filter((x) => matchAny([x.name, x.note, ...Object.keys(x.skills)], q));
+  }
+  arr = sorted(arr, ss.key, ss.dir, qKeyFns);
+  return `${arr.map((x) => {
       return `<div class="item ${x.q.enabled === false ? "off" : ""}" data-qid="${x.q.id}" data-swipe>
         <div class="ttl"><span class="tag part">${PART_LABEL[x.part]}</span><span class="grow">${esc(x.name)}${regNoHTML(x.no)}${x.note ? ` <span class="pnote">${esc(x.note)}</span>` : ""}</span>${slotsHTML(x.slots, { pad: true })}</div>
         <div class="meta"><span>防御${x.def}</span><span>${RES_LABEL.map((l, i) => l + x.res[i]).join(" ")}</span></div>
@@ -1784,7 +1796,7 @@ function quriousView() {
           <button class="btn sm" data-act="q-edit">編集</button>
           <button class="btn sm danger" data-act="q-del" data-swipe-del>削除</button>
         </div></div>`;
-    }).join("") || '<p class="muted">未登録</p>'}</div>`;
+    }).join("") || `<p class="muted">${st.qurious.length ? "該当なし" : "未登録"}</p>`}`;
 }
 
 // 傀異錬成防具の登録・編集。入力は「錬成後の実際の値」（ゲーム画面に表示される値）で行い、
@@ -2784,6 +2796,7 @@ function helpBodyMain(key) {
         <li>インポートの防具名・スキル名は、一部や読みでも構いません（例: 弱特、こうげき）。1つに決まらない名前は、取り込む前に<b>選ぶ</b>で選び直します。</li>
         <li><b>重複</b>: 登録済みと同じ内容（メモ以外が同じ）は取り込みません。<b>重複も取り込む</b>をONにすると取り込みます。手で登録するときも、同じ内容があれば確認します。</li>
         <li><b>検索対象</b>: OFFにすると検索に使いません。</li>
+        <li><b>絞り込み</b>: 防具名・スキル名・メモで絞り込みます。ひらがなや一部でも構いません（例: ぷらいまる、弱特）。数字だけ（例: 164、No.164）なら登録番号で探します。</li>
         <li><b>複製</b>: 似た錬成結果をコピーして登録できます。</li>
       </ul>`;
     case "artian": return `
@@ -3006,6 +3019,7 @@ view.addEventListener("input", (e) => {
   else if (act === "fcharm-q") { S().ui.fcharmQ = t.value; save(); debounced(() => { document.getElementById("fcharm-list").innerHTML = fixedCharmRows(fixedCharmList()); }); }
   // 検索ボックスは作り直さず、下の一覧だけを書き換える（作り直すと、iPhoneでは日本語入力が途切れ、キーボードも閉じてしまう）
   else if (act === "res-filter") { S().ui.resFilter = t.value; debounced(() => { resultShown = 30; const el = document.getElementById("res-list"); if (el) el.innerHTML = resListHTML(); }); }
+  else if (act === "q-q") { S().ui.qQ = t.value; save(); debounced(() => { const el = document.getElementById("q-list"); if (el) el.innerHTML = quriousListHTML(); }); }
   else if (act === "charm-q") { S().ui.charmQ = t.value; debounced(() => { const el = document.getElementById("charm-list"); if (el) el.innerHTML = charmListHTML(); }); }
   else if (act === "deco-q") { S().ui.decoQ = t.value; debounced(() => { const el = document.getElementById("deco-list"); if (el) el.innerHTML = decoListHTML(); }); }
   else if (act === "set-memo") {
